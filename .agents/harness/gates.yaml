@@ -1,14 +1,61 @@
-# discovered by reins install — the loop reads only this file (design §5)
+# the project's gates (design §5): areas map to paths; a hook runs only the gates of the areas a change touches.
+# Light checks at pre-commit, heavy ones at pre-push (maintainer, 2026-11-30); CI runs them all.
 schema: reins/gates@2
+areas:
+  cli:
+    - cli/**
+    - test/**
+    - harness/**
+    - skills/**
+    - .agents/spec/**
+    - .claude-plugin/**
+    - CHANGELOG.md
+    - package.json
+    - pnpm-lock.yaml
+    - vitest.config.ts
+    - .oxlintrc.json
+    - .oxfmtrc.json
 gates:
-  check:
-    cmd: pnpm check
-    from: package.json#scripts.check
+  lint:
+    cmd: pnpm lint
+    from: package.json#scripts.lint
+    areas:
+      - cli
+    on:
+      - pre-commit
+  fmt-check:
+    cmd: pnpm fmt:check
+    from: package.json#scripts.fmt:check
+    areas:
+      - cli
+    on:
+      - pre-commit
+  typecheck:
+    cmd: pnpm typecheck
+    from: package.json#scripts.typecheck
+    areas:
+      - cli
+    on:
+      - pre-commit
+  test:
+    cmd: pnpm test
+    from: package.json#scripts.test
+    areas:
+      - cli
+    on:
+      - pre-push
   build:
     cmd: pnpm build
     from: package.json#scripts.build
+    areas:
+      - cli
+    on:
+      - pre-push
 order:
-  - check
+  - lint
+  - fmt-check
+  - typecheck
+  - test
   - build
 mutating_forbidden: true
 evidence: raw

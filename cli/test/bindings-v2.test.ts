@@ -294,7 +294,7 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
     expect(light).not.toContain('.agents/harness/roles/');
   });
 
-  it('(d, l) without a fallback the section is what 0.3.0 wrote, to the letter', () => {
+  it('(d, l) without a fallback the section has no fallback rule; it ends with the recommended audit model', () => {
     const doc: BindingsV2 = {
       ...withGroups({ pl: { ...sonnet, roles: { 'code-reviewer': sol } }, auditor: astra }),
       tools: { openai: { cli: 'codex' } },
@@ -302,10 +302,14 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
     const t = renderDelegation(doc);
     expect(t).not.toContain('fallback');
     expect(t.split('\n').slice(-3)).toEqual([
-      'Routine review takes one reviewer; `pl/discussion` and `advisor/committee` (every listed model, without seeing each other) are for large decisions, audit remedies, incidents and unresolved disagreements.',
+      'Routine review takes one reviewer; `pl/discussion` and `advisor/committee` (every listed model, without seeing each other) are for large decisions, incidents and unresolved disagreements.',
       '',
-      'Audit: **required every version, before the merge and after the release**; run it on openai gpt-6-astra in a fresh run that gets only the records, never this conversation.',
+      'Audit: when a person asks for one, the recommended model is openai gpt-6-astra, in a fresh run that gets only the records, never this conversation.',
     ]);
+    // no audit model: no audit line, and nothing says the audit is required (spec 025 R-6)
+    const none = renderDelegation({ ...doc, groups: { pl: sonnet } });
+    expect(none).not.toContain('Audit:');
+    expect(none).not.toMatch(/required|before the merge and after the release/);
   });
 
   it("(k) the audit line names the auditor's fallback, in single mode too", () => {
@@ -313,7 +317,7 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
       const doc: BindingsV2 = { ...base, mode, groups: { auditor: { ...astra, fallback: fable } } };
       expect(auditFallback(doc)).toEqual(fable);
       expect(renderDelegation(doc)).toContain(
-        'run it on openai gpt-6-astra (fallback: claude claude-fable-5-1, when that model cannot be called — say so in the audit report) in a fresh run',
+        'the recommended model is openai gpt-6-astra (fallback: claude claude-fable-5-1, when that model cannot be called — say so in the audit report), in a fresh run',
       );
     }
     expect(auditFallback(withGroups({ auditor: astra }))).toBeUndefined();

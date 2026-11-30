@@ -68,7 +68,7 @@ describe('reins migrate (S1)', () => {
     expect(existsSync(join(d, '.loctx/_legacy/test/compose-test.env'))).toBe(true);
     const agents = readFileSync(join(d, 'AGENTS.md'), 'utf8');
     expect(agents).toContain('## Project\nmine');
-    expect(agents).toContain('reins:begin flow');
+    expect(agents).toContain('reins:begin people');
     expect(agents).toContain('<!-- reins:reconcile pending -->');
     const previous = readFileSync(join(d, '.agents/AGENTS.previous.md'), 'utf8');
     expect(previous).toContain('old loop rules');

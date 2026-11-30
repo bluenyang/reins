@@ -85,7 +85,7 @@ describe('reins install (019, design §9)', () => {
       '.agents/harness/templates/audit.md',
       '.agents/harness/bindings.yaml',
       '.agents/harness/gates.yaml',
-      '.agents/audit/.gitkeep',
+      '.agents/spec/.gitkeep',
       '.loctx/.gitignore',
       'CLAUDE.md',
     ])
@@ -97,17 +97,21 @@ describe('reins install (019, design §9)', () => {
     expect(existsSync(join(d, '.claude/skills/plan/references'))).toBe(false);
     expect(existsSync(join(d, '.loctx/history'))).toBe(false); // install never writes history
     const agents = readFileSync(join(d, 'AGENTS.md'), 'utf8');
-    for (const b of [
-      'notice',
-      'layout',
-      'settings',
-      'flow',
+    // four blocks and the language one, delegation first (design §5, spec 025 R-2, R-9)
+    expect([...agents.matchAll(/<!-- reins:begin ([a-z-]+) /g)].map((m) => m[1])).toEqual([
       'delegation',
-      'records',
-      'stops',
+      'people',
+      'layout',
+      'notice',
       'language',
-    ])
-      expect(agents).toContain(`reins:begin ${b}`);
+    ]);
+    for (const gone of ['settings', 'flow', 'records', 'stops'])
+      expect(agents).not.toContain(`reins:begin ${gone}`);
+    expect(agents).toContain('checks the completion report, merges, and releases (rc included)');
+    // what the stops block said about irreversible actions (024 S-27) is in the people block
+    expect(agents).toContain('a force push to the default branch or a tag, deleting a tag');
+    expect(existsSync(join(d, '.agents/intent'))).toBe(false);
+    expect(existsSync(join(d, '.agents/audit'))).toBe(false);
     expect(agents).toContain('<!-- reins:onboarding pending -->');
     expect(agents).toContain('Mode: **single**');
     expect(agents).not.toMatch(/reins (check|gate|status|unit|approve|audit request)\b/);

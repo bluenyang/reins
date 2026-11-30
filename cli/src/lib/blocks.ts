@@ -43,18 +43,67 @@ export interface BlockResult {
   text: string;
   inserted: string[];
   replaced: string[];
+  /** reins blocks the source no longer provides, taken out (design §5) */
+  removed: string[];
+  /** the blocks were put back in the source's order */
+  moved: boolean;
   skipped: { name: string; why: string }[];
 }
 
+/** Cut `body` out of `text`, leaving one blank line between what was before and after it. */
+function cut(text: string, body: string): string {
+  const i = text.indexOf(body);
+  if (i < 0) return text;
+  const before = text.slice(0, i).replace(/\n+$/, '');
+  const after = text.slice(i + body.length).replace(/^\n+/, '');
+  if (!before) return after;
+  if (!after) return `${before}\n`;
+  return `${before}\n\n${after}`;
+}
+
+/** Where the blocks go when none is there yet: after the first H1, else at the top. */
+function anchorAt(text: string): number {
+  const h1 = /^# .*$/m.exec(text);
+  return h1 ? h1.index + h1[0].length : 0;
+}
+
+const SLOT = '\u0000reins-blocks\u0000';
+
 /**
- * Put the upstream blocks into an AGENTS.md. Existing blocks are replaced in place; an overridden block is
- * left alone; a block whose heading the project already has outside any block is skipped (migrate replaces it).
- * New blocks go after the first H1 (notice) or at the end.
+ * Put the upstream blocks into an AGENTS.md (design §5). Blocks the source no longer provides are taken
+ * out; existing blocks are brought up to date; new ones are added; then every managed block stands together,
+ * in the source's order (delegation first), where the first of them stood — or after the first H1 when there
+ * was none. An overridden block is left alone where it is; a block whose heading the project already has
+ * outside any block is skipped (migrate replaces it). Text outside the blocks is not changed, except for the
+ * blank lines where a block was taken out.
  */
 export function applyBlocks(text: string, upstream: Block[]): BlockResult {
-  const res: BlockResult = { text, inserted: [], replaced: [], skipped: [] };
-  const present = new Map(parseBlocks(text).map((b) => [b.name, b]));
+  const res: BlockResult = {
+    text,
+    inserted: [],
+    replaced: [],
+    removed: [],
+    moved: false,
+    skipped: [],
+  };
   const over = overrides(text);
+  const names = new Set(upstream.map((b) => b.name));
+  // 1. what the source no longer provides goes (an overridden one is the project's)
+  for (const b of parseBlocks(res.text)) {
+    if (names.has(b.name)) continue;
+    if (over.has(b.name)) {
+      res.skipped.push({
+        name: b.name,
+        why: 'overridden by the project; reins no longer ships it',
+      });
+      continue;
+    }
+    res.text = cut(res.text, b.body);
+    res.removed.push(b.name);
+  }
+  // 2. which blocks stand, with their new text, in the source's order
+  const present = new Map(parseBlocks(res.text).map((b) => [b.name, b]));
+  const placed: Block[] = [];
   for (const b of upstream) {
     if (over.has(b.name)) {
       res.skipped.push({ name: b.name, why: 'overridden by the project' });
@@ -62,27 +111,43 @@ export function applyBlocks(text: string, upstream: Block[]): BlockResult {
     }
     const cur = present.get(b.name);
     if (cur) {
-      if (cur.body !== b.body) {
-        res.text = res.text.replace(cur.body, b.body);
-        res.replaced.push(b.name);
-      }
+      if (cur.body !== b.body) res.replaced.push(b.name);
+      placed.push(b);
       continue;
     }
-    const h = headingOf(b);
     if (hasOwnSection(res.text, b)) {
       res.skipped.push({
         name: b.name,
-        why: `the project already has a "## ${h}" section — \`reins migrate\` replaces it`,
+        why: `the project already has a "## ${headingOf(b)}" section — \`reins migrate\` replaces it`,
       });
       continue;
     }
-    if (b.name === 'notice') {
-      const h1 = /^# .*$/m.exec(res.text);
-      res.text = h1
-        ? `${res.text.slice(0, h1.index + h1[0].length)}\n\n${b.body}\n${res.text.slice(h1.index + h1[0].length)}`
-        : `${b.body}\n\n${res.text}`;
-    } else res.text = `${res.text.replace(/\s*$/, '')}\n\n${b.body}\n`;
     res.inserted.push(b.name);
+    placed.push(b);
+  }
+  // 3. all of them together, where the first one stood
+  const mine = [...present.values()].filter((b) => placed.some((p) => p.name === b.name));
+  const first = mine
+    .map((b) => ({ b, at: res.text.indexOf(b.body) }))
+    .toSorted((x, y) => x.at - y.at)[0];
+  let slotted: string;
+  if (first) {
+    slotted = res.text.replace(first.b.body, () => SLOT);
+    for (const b of mine) if (b !== first.b) slotted = cut(slotted, b.body);
+  } else {
+    const at = anchorAt(res.text);
+    slotted = `${res.text.slice(0, at)}\n\n${SLOT}\n\n${res.text.slice(at)}`;
+  }
+  const i = slotted.indexOf(SLOT);
+  const before = slotted.slice(0, i).replace(/\n+$/, '');
+  const after = slotted.slice(i + SLOT.length).replace(/^\n+/, '');
+  const group = placed.map((b) => b.body).join('\n\n');
+  const next = `${before ? `${before}\n\n` : ''}${group}${after ? `\n\n${after}` : '\n'}`;
+  if (placed.length) {
+    // moved: the same blocks, with the same text, stood elsewhere or in another order
+    const same = res.inserted.length === 0 && res.replaced.length === 0 && res.removed.length === 0;
+    res.moved = same && next !== text;
+    res.text = next;
   }
   return res;
 }

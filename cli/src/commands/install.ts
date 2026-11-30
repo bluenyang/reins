@@ -179,10 +179,11 @@ const LOCTX_README = `# .loctx — 이 머신·이 개발자만 (gitignore)
 
 | 경로 | 무엇 | 지우는 때 |
 |---|---|---|
+| intent/<date>_<slug>.md | 아이디어 하나의 메모 (조사, 반론, 질문과 답). 상태는 idea, adopted, dropped | 사용자 |
 | ROADMAP.local.md | 날 것의 아이디어. 사용자와 정리되면 docs/ROADMAP.md | 사용자 |
-| history/<version>.md | 버전마다 한 장: 결정, 판정, 건너뛴 단계, 감사·회고 요약 | 지우지 않음 |
-| reports/<version>/ | 게이트·테스트 원본 로그, 하위 보고 | 회고 뒤 (history·감사에 요약한 다음) |
-| reports/gates/<tree>.log | 훅이 돌린 검사의 출력 (.agents/harness/run-gates.sh; 커밋의 트리 해시가 파일 이름) | 회고 뒤 (그 버전의 stable 전에 쓰인 것) |
+| history/<version>.md | 버전마다 한 장: 결정(decisions:)과 재개 지점 | 지우지 않음 |
+| reports/<version>/ | 검사 원본 로그, 다른 모델에 보낸 요청과 답 | 회고 뒤 (history에 요약한 다음), 회고를 하지 않으면 사용자 |
+| reports/gates/<tree>.log | 훅이 돌린 검사의 출력 (.agents/harness/run-gates.sh; 커밋의 트리 해시가 파일 이름) | 회고 뒤, 회고를 하지 않으면 사용자 |
 | context/ | 개인 컨텍스트 — 대화·메모 | 사용자 |
 | bindings.local.yaml | 나만 쓰는 모델 할당 (있으면 팀 설정보다 우선) | 사용자 |
 `;
@@ -494,9 +495,9 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     'version pin',
   );
 
-  // 4. layout skeleton (design §1); never overwrite project files
-  addIfMissing('.agents/intent/.gitkeep', '', 'intent folders live here');
-  addIfMissing('.agents/audit/.gitkeep', '', 'version audit records');
+  // 4. layout skeleton (design §1); never overwrite project files. `.agents/intent/` and `.agents/audit/`
+  // are 0.3's records: kept where they are, never made anew (an audit a person asks for makes its folder)
+  addIfMissing('.agents/spec/.gitkeep', '', 'specs and plans');
   addIfMissing('.agents/knowledge/.gitkeep', '', 'explicit knowledge');
   for (const s of stacks(root)) {
     const seeds = join(up, 'knowledge-seeds', s);
@@ -643,7 +644,7 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     add(
       'AGENTS.md',
       agents,
-      `managed blocks: ${[...br.inserted, ...br.replaced].join(', ') || 'onboarding'}`,
+      `managed blocks: ${[...br.inserted, ...br.replaced].join(', ') || (br.moved ? 'put in order' : 'onboarding')}${br.removed.length ? `; removed: ${br.removed.join(', ')}` : ''}`,
     );
   for (const s of br.skipped) notes.push(`AGENTS.md block "${s.name}" not placed: ${s.why}`);
   const claude = join(root, 'CLAUDE.md');

@@ -13,8 +13,8 @@ import {
 import { profileOf } from './profile.js';
 
 /**
- * AGENTS.md managed blocks for 0.3 (design §5): the static blocks from the template plus the delegation
- * table, resolved from the team bindings when `config`, `install` or `update` writes — never at work time.
+ * AGENTS.md managed blocks (design §5): the static blocks from the template plus the delegation table,
+ * resolved from the team bindings when `config`, `install` or `update` writes — never at work time.
  */
 
 /** The name of the generated Claude agent file of a role (design §6). */
@@ -92,14 +92,15 @@ export function renderDelegation(
   local?: { teamAgents: { name: string; model: string }[] },
 ): string {
   const lines = ['## Delegation', ''];
+  // the personal table wins (spec 025 Q-2, R-9): the block's first line says so
   if (!local)
     lines.push(
-      `If \`${LOCAL_DELEGATION}\` exists, follow it instead of this section (your personal settings; \`reins config --local\` writes it): open it before anything else and use its table.`,
+      `If \`${LOCAL_DELEGATION}\` exists, that table wins: open it before anything else and use it instead of this one (your personal settings; \`reins config --local\` writes it).`,
       '',
     );
   if (doc.mode !== 'multi') {
     lines.push(
-      `Mode: **single** — you are the PM — the model in this conversation — and do every role yourself, stage by stage. You may use subagents of your own model for read-heavy work (research, large log summaries, review, audit) and, when urgent, for parallel work on independent units; keep connected work (plan and implementation of one feature) in one run. Switching to multi is the user's choice.`,
+      `Mode: **single** — you are the PM — the model in this conversation — and do every role yourself. You may use subagents of your own model for read-heavy work (research, large log summaries, review, audit) and for building independent features in parallel; the first review is such a fresh run that gets only the diff. Switching to multi is the user's choice.`,
     );
   } else {
     lines.push(
@@ -130,17 +131,19 @@ export function renderDelegation(
     }
     lines.push(
       '',
-      'Routine review takes one reviewer; `pl/discussion` and `advisor/committee` (every listed model, without seeing each other) are for large decisions, audit remedies, incidents and unresolved disagreements.',
+      'Routine review takes one reviewer; `pl/discussion` and `advisor/committee` (every listed model, without seeing each other) are for large decisions, incidents and unresolved disagreements.',
     );
     // said only when some role has one, so a table without fallbacks reads exactly as before
     if (resolveRoles(doc).some((x) => x.on && x.fallback)) lines.push('', FALLBACK_RULE);
   }
+  // the audit is optional and started by a person (spec 025 R-6): only a model set for it is named
   const a = auditBinding(doc);
   const af = auditFallback(doc);
-  lines.push(
-    '',
-    `Audit: ${doc.audit?.required === false ? '**switched off by the user**' : '**required every version, before the merge and after the release**'}; run it ${a ? `on ${a.vendor} ${a.model}${af ? ` (fallback: ${af.vendor} ${af.model}, when that model cannot be called — say so in the audit report)` : ''} in a fresh run` : 'in a fresh run of your own model (or another one the user chooses)'} that gets only the records, never this conversation.`,
-  );
+  if (a)
+    lines.push(
+      '',
+      `Audit: when a person asks for one, the recommended model is ${a.vendor} ${a.model}${af ? ` (fallback: ${af.vendor} ${af.model}, when that model cannot be called — say so in the audit report)` : ''}, in a fresh run that gets only the records, never this conversation.`,
+    );
   return lines.join('\n');
 }
 

@@ -484,7 +484,9 @@ describe('the PM is the model in the conversation (022 S-27..S-27b, V-9)', () =>
     const a = readFileSync(join(d, 'AGENTS.md'), 'utf8');
     expect(a).toContain('you are the PM — the model in this conversation');
     expect(a).not.toContain('you are the PM (');
-    expect(a).toContain('run it in a fresh run of your own model');
+    // no audit model set: the block says nothing about the audit (spec 025 R-6)
+    expect(a).not.toContain('Audit:');
+    expect(a).not.toContain('required every version');
   });
 
   it('the delegation text names the auditor model when there is one, and never a PM model', () => {
@@ -494,14 +496,15 @@ describe('the PM is the model in the conversation (022 S-27..S-27b, V-9)', () =>
       expect(none).toContain('the model in this conversation');
       expect(none).not.toContain('you are the PM (');
       expect(none).not.toContain('claude-fable-5-1');
-      expect(none).toContain('in a fresh run of your own model (or another one the user chooses)');
+      expect(none).not.toContain('Audit:');
       const own = renderDelegation({
         schema: 'reins/bindings@2',
         mode,
         groups: { auditor: { vendor: 'openai', model: 'gpt-6-astra' } },
       });
-      expect(own).toContain('run it on openai gpt-6-astra in a fresh run');
-      expect(own).not.toContain('your own model (or');
+      expect(own).toContain(
+        'Audit: when a person asks for one, the recommended model is openai gpt-6-astra, in a fresh run that gets only the records, never this conversation.',
+      );
     }
   });
 
@@ -569,7 +572,12 @@ describe('the personal delegation table (020 V-1)', () => {
     expect(existsSync(join(d, LD))).toBe(false);
     const agents = readFileSync(join(d, 'AGENTS.md'), 'utf8');
     const section = agents.slice(agents.indexOf('## Delegation'));
-    expect(section.split('\n')[2]).toContain('If `.loctx/delegation.local.md` exists, follow it');
+    // the first line under the heading: the personal table wins (spec 025 Q-2)
+    expect(section.split('\n')[2]).toBe(
+      'If `.loctx/delegation.local.md` exists, that table wins: open it before anything else and use it instead of this one (your personal settings; `reins config --local` writes it).',
+    );
+    // and the delegation block is the first managed block of the file (R-9)
+    expect(agents.indexOf('<!-- reins:begin ')).toBe(agents.indexOf('<!-- reins:begin delegation'));
     expect(agents).not.toContain('it overrides this section for you');
   });
 

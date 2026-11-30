@@ -87,6 +87,8 @@ export interface InstallOptions {
   pendingDeletes?: string[];
   /** `update` from a 0.3 harness older than 0.3.2: leave the AGENTS.md guide note once (design §5) */
   tidy?: boolean;
+  /** `update` from 0.3 to 0.4: the reset note to leave in AGENTS.md once (design §7) */
+  resetNote?: string;
 }
 
 export interface InstallResult {
@@ -645,6 +647,13 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     agents = placeNote(agents, tidyNote(), 'tidy');
     notes.push(
       'AGENTS.md has a note about the AGENTS.md guide — the PM sorts the project sections with the user in the next conversation',
+    );
+  }
+  // an update from 0.3 leaves the reset to-do once, whatever else is pending: onboard handles each marker
+  if (o.resetNote && !agents.includes('<!-- reins:reset')) {
+    agents = placeNote(agents, o.resetNote, 'reset');
+    notes.push(
+      'AGENTS.md has a reins:reset note — the onboard skill goes through its to-do list with the user in the next conversation',
     );
   }
   if (agents !== before)

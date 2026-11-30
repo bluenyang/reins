@@ -1,8 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse, stringify } from 'yaml';
+import { parse, parseDocument, stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { configureBindings, formatGenerated } from '../src/commands/configure.js';
 import { retiredFiles, runInstall } from '../src/commands/install.js';
@@ -13,10 +21,13 @@ import {
   formatUpdate,
   newer,
   PREVIOUS_WARNING,
+  planReset,
+  RETIRED_SKILLS,
   runUpdate,
 } from '../src/commands/update.js';
-import { onboardingNote, reconcileNote, tidyNote } from '../src/lib/agents-md.js';
+import { onboardingNote, reconcileNote, resetNote, tidyNote } from '../src/lib/agents-md.js';
 import { defaultsAsker } from '../src/lib/ask.js';
+import { parseBlocks } from '../src/lib/blocks.js';
 import { MANIFEST, sha } from '../src/lib/generate.js';
 import { renderGateScript, requiredGates } from '../src/lib/gate-script.js';
 import { scriptedPrompter } from '../src/lib/prompter.js';
@@ -173,6 +184,8 @@ describe('reins update', () => {
         '<!-- reins:onboarding done -->\n',
       );
     const run = (d: string) => runUpdate({ cwd: d, detectVendors: claude, yes: true });
+    // every 0.3 pin also gets the 0.4 reset note (design §7); these tests are about the guide note
+    const withoutReset = (a: string) => a.replace(`\n${resetNote('light')}\n`, '');
 
     it('which versions are from before the guide', () => {
       for (const v of ['0.3.0', '0.3.1', '0.3.0-rc.4', '0.3.1-rc.2'])
@@ -189,7 +202,7 @@ describe('reins update', () => {
       const after = agents(d);
       expect(count(after, TIDY)).toBe(1);
       // nothing but the note was added: the project's section is byte for byte what it was
-      expect(after.replace(`\n${tidyNote()}\n`, '')).toBe(before);
+      expect(withoutReset(after).replace(`\n${tidyNote()}\n`, '')).toBe(before);
       expect(after).toContain('## Project\n\nShipping 1.2 this week.\n');
       expect(r.install?.notes.some((n) => n.includes('AGENTS.md guide'))).toBe(true);
       expect(existsSync(join(d, '.agents/harness/templates/agents-md-guide.md'))).toBe(true);
@@ -213,7 +226,7 @@ describe('reins update', () => {
         );
         const before = agents(d);
         await run(d);
-        expect(agents(d), state).toBe(before);
+        expect(withoutReset(agents(d)), state).toBe(before);
       }
     });
 
@@ -233,7 +246,8 @@ describe('reins update', () => {
       const d = await installed('0.3.2', onboarded);
       const before = agents(d);
       await run(d);
-      expect(agents(d)).toBe(before);
+      expect(count(agents(d), '<!-- reins:reset pending -->')).toBe(1);
+      expect(withoutReset(agents(d))).toBe(before);
     });
 
     it('the onboarding and reconcile notes point at the guide', () => {
@@ -514,6 +528,224 @@ describe('reins update', () => {
     expect(readFileSync(p, 'utf8')).toBe(mine);
     await runUpdate({ cwd: d, detectVendors: claude, prompter: scriptedPrompter([true, true]) });
     expect(readFileSync(p, 'utf8')).not.toBe(mine);
+  });
+
+  describe('moving a 0.3 install to 0.4 (spec 025 R-12, design §7)', () => {
+    const OLD_SKILLS = Object.keys(RETIRED_SKILLS);
+    const GATES_V1 =
+      '# discovered by reins install — the loop reads only this file (design §5)\nschema: reins/gates@1\ngates:\n  test:\n    cmd: pnpm test\n    from: package.json#scripts.test\norder:\n  - test\nmutating_forbidden: true\nevidence: raw\n';
+    const RECORDS: Record<string, string> = {
+      '.agents/intent/001_first/intent.md': '---\nid: 001\n---\n# 첫 작업\n',
+      '.agents/intent/001_first/spec.md': '---\napprovals: []\n---\n# spec\n- [ ] W-1\n',
+      '.agents/audit/0.3.0.md': '# 감사\n',
+      '.agents/knowledge/kept.md': '---\nid: kept\n---\nA decision.\n',
+      '.loctx/ROADMAP.local.md': '# ROADMAP (local)\n\n- 0.2 계획\n',
+      '.loctx/history/0.3.0.md': '# history\n',
+    };
+    const put = (d: string, p: string, c: string) => {
+      mkdirSync(join(d, p, '..'), { recursive: true });
+      writeFileSync(join(d, p), c);
+    };
+    /** Every file of the tree but .git, with its content. */
+    const tree = (d: string, rel = ''): Record<string, string> => {
+      const out: Record<string, string> = {};
+      for (const e of readdirSync(join(d, rel), { withFileTypes: true })) {
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (r === '.git') continue;
+        if (e.isDirectory()) Object.assign(out, tree(d, r));
+        else out[r] = readFileSync(join(d, r), 'utf8');
+      }
+      return out;
+    };
+
+    /**
+     * A 0.3-shaped install: today's install made old by hand — the 0.3 pin, the three stage skills as that
+     * version shipped them (their copies recorded in generated.yaml), bindings with `audit.required` and no profile, gates.yaml
+     * schema 1, the AGENTS.md of that version, and records. Multi has the rs-* agents and the role files.
+     */
+    async function old03(version: '0.3.0' | '0.3.4', mode: 'single' | 'multi'): Promise<string> {
+      const d = mkdtempSync(join(tmpdir(), 'reins-up03-'));
+      execFileSync('git', ['init', '-q'], { cwd: d });
+      writeFileSync(join(d, 'package.json'), '{"scripts":{"test":"node -e 0"}}');
+      await runInstall({
+        mode: 'auto',
+        profile: 'full',
+        asker: defaultsAsker,
+        cwd: d,
+        detectVendors: claude,
+      });
+      if (mode === 'multi')
+        await configureBindings({ cwd: d, mode: 'multi', set: ['implementer=claude-sonnet-5-5'] });
+      const pin = join(d, '.agents/harness/install.yaml');
+      writeFileSync(
+        pin,
+        readFileSync(pin, 'utf8')
+          .replace(/version: .*/, `version: ${version}`)
+          .replace(/^default_branch: .*\n/m, version === '0.3.0' ? '' : '$&'),
+      );
+      const bp = join(d, '.agents/harness/bindings.yaml');
+      const b = parseDocument(readFileSync(bp, 'utf8'));
+      b.delete('profile');
+      b.set('audit', b.createNode({ required: true }));
+      b.setIn(['groups', 'auditor'], b.createNode({ vendor: 'claude', model: 'claude-fable-5-1' }));
+      writeFileSync(bp, b.toString());
+      put(d, '.agents/harness/gates.yaml', GATES_V1);
+      const m = parse(readFileSync(join(d, MANIFEST), 'utf8')) as { files: Record<string, string> };
+      for (const n of OLD_SKILLS) {
+        // the SKILL.md that version shipped (git show v<version>:skills/<name>/SKILL.md; .txt so the formatter leaves it)
+        const text = readFileSync(
+          join(import.meta.dirname, 'fixtures', `skills-${version}`, `${n}.txt`),
+          'utf8',
+        );
+        put(d, `.agents/skills/${n}/SKILL.md`, text);
+        put(d, `.claude/skills/${n}/SKILL.md`, text);
+        m.files[`.claude/skills/${n}/SKILL.md`] = sha(text);
+      }
+      writeFileSync(join(d, MANIFEST), `# vendor files generated by reins\n${stringify(m)}`);
+      const fixture = version === '0.3.0' ? 'agents-md-0.3.0.md' : 'agents-md-0.3.4.md';
+      put(d, 'AGENTS.md', readFileSync(join(import.meta.dirname, 'fixtures', fixture), 'utf8'));
+      for (const [p, c] of Object.entries(RECORDS)) put(d, p, c);
+      return d;
+    }
+    const run = (d: string, o: { force?: boolean; dryRun?: boolean } = {}) =>
+      runUpdate({ cwd: d, detectVendors: claude, yes: !o.dryRun, ...o });
+    const read = (d: string, p: string) => readFileSync(join(d, p), 'utf8');
+
+    it.each([
+      ['0.3.0', 'single'],
+      ['0.3.0', 'multi'],
+      ['0.3.4', 'single'],
+      ['0.3.4', 'multi'],
+    ] as const)(
+      '%s %s: skills, blocks, bindings, gates and the note; records kept',
+      async (v, mode) => {
+        const d = await old03(v, mode);
+        const before = read(d, 'AGENTS.md');
+        const r = await run(d);
+        expect(r.refused).toBeUndefined();
+        expect(r.handEdited).toEqual([]);
+        // the stage skills are gone, with their copies; the 0.4 ones are there
+        for (const n of OLD_SKILLS) {
+          expect(existsSync(join(d, '.agents/skills', n)), n).toBe(false);
+          expect(existsSync(join(d, '.claude/skills', n)), n).toBe(false);
+        }
+        for (const n of ['intent', 'plan', 'gates'])
+          expect(existsSync(join(d, '.claude/skills', n, 'SKILL.md')), n).toBe(true);
+        // AGENTS.md: the 0.3 blocks out, the new ones together and delegation first, the project's text kept
+        const after = read(d, 'AGENTS.md');
+        const names = parseBlocks(after).map((b) => b.name);
+        expect(names.slice(0, 4)).toEqual(['delegation', 'people', 'layout', 'notice']);
+        for (const gone of ['settings', 'flow', 'records', 'stops'])
+          expect(names, gone).not.toContain(gone);
+        expect(after.split('<!-- reins:reset pending -->').length - 1).toBe(1);
+        const own = before
+          .replace(/<!-- reins:begin ([a-z-]+) v=[^ ]+ -->[\s\S]*?<!-- reins:end \1 -->/g, '')
+          .split(/\n{2,}/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        for (const para of own) expect(after, para).toContain(para);
+        expect(after).not.toContain('audit.required');
+        // bindings: no audit.required, the auditor's model kept, the profile that keeps how it worked
+        const b = parse(read(d, '.agents/harness/bindings.yaml')) as Record<string, unknown>;
+        expect(b['audit']).toBeUndefined();
+        expect((b['groups'] as Record<string, unknown>)['auditor']).toEqual({
+          vendor: 'claude',
+          model: 'claude-fable-5-1',
+        });
+        expect(b['profile']).toBe(mode === 'multi' ? 'full' : 'light');
+        expect(existsSync(join(d, '.claude/agents/rs-implementer-code.md'))).toBe(mode === 'multi');
+        expect(existsSync(join(d, '.agents/harness/roles/pl.md'))).toBe(mode === 'multi');
+        expect(after).toContain(
+          mode === 'multi' ? 'subagent `rs-implementer-code`' : 'Mode: **single**',
+        );
+        // gates.yaml: the schema line only
+        expect(read(d, '.agents/harness/gates.yaml')).toBe(
+          GATES_V1.replace('reins/gates@1', 'reins/gates@2'),
+        );
+        // the records and .loctx are as they were
+        for (const [p, c] of Object.entries(RECORDS)) expect(read(d, p), p).toBe(c);
+        const report = formatUpdate(r, false);
+        expect(report).toContain('0.3 → 0.4: changed');
+        expect(report).toContain('- .agents/skills/roadmap and its .claude/skills/ copy');
+        expect(report).toContain('`gates` skill or `reins config gates`');
+        expect(report).toContain('a spec in progress can be continued');
+        expect(r.changesByVersion[0]?.version).toBe('0.4.0');
+
+        // run twice: nothing changes
+        const once = tree(d);
+        const again = await run(d);
+        const a = again.install!.applied!;
+        expect(a.created.length + a.changed.length + a.removed.length).toBe(0);
+        expect(again.reset).toEqual([]);
+        expect(tree(d)).toEqual(once);
+        // also while the pin still reads 0.3 (planReset on its own result)
+        const pin = join(d, '.agents/harness/install.yaml');
+        writeFileSync(
+          pin,
+          read(d, '.agents/harness/install.yaml').replace(/version: .*/, `version: ${v}`),
+        );
+        expect(planReset(d, v)).toMatchObject({ writes: [], deletes: [], kept: [], lines: [] });
+        await run(d);
+        expect(tree(d)).toEqual(once);
+      },
+    );
+
+    it('a dry run writes nothing and plans what the real run does', async () => {
+      const d = await old03('0.3.4', 'multi');
+      const before = tree(d);
+      const dry = await run(d, { dryRun: true });
+      expect(tree(d)).toEqual(before);
+      const real = await run(d);
+      expect(dry.reset?.filter((l) => !l.startsWith('~ AGENTS.md'))).toEqual(
+        real.reset?.filter((l) => !l.startsWith('~ AGENTS.md')),
+      );
+      const g = (x: typeof dry) => ({
+        applied: { ...x.install!.applied!, unchanged: [] },
+        written: [...(x.install?.generated?.written ?? [])].toSorted(),
+        removed: [...(x.install?.generated?.removed ?? [])].toSorted(),
+      });
+      expect(g(dry)).toEqual(g(real));
+      expect(g(real).removed).toContain('.claude/skills/roadmap/SKILL.md');
+      expect(formatUpdate(dry, true)).toContain('0.3 → 0.4: would change');
+    });
+
+    it('a hand-edited old skill is kept and listed; --force deletes it', async () => {
+      const d = await old03('0.3.4', 'single');
+      const skill = join(d, '.agents/skills/roadmap/SKILL.md');
+      writeFileSync(skill, `${readFileSync(skill, 'utf8')}\nOur own step.\n`);
+      const r = await run(d);
+      expect(r.keptSkills).toEqual(['.agents/skills/roadmap']);
+      expect(r.handEdited).toContain('.agents/skills/roadmap');
+      expect(readFileSync(skill, 'utf8')).toContain('Our own step.');
+      for (const n of ['test', 'merge'])
+        expect(existsSync(join(d, '.agents/skills', n)), n).toBe(false);
+      expect(formatUpdate(r, false)).toContain(
+        '• .agents/skills/roadmap was edited by hand — kept, though 0.4 no longer ships it; run with --force to delete it',
+      );
+      // the pin moved on, but the reset note is pending: --force can still take it
+      const f = await run(d, { force: true });
+      expect(f.keptSkills).toBeUndefined();
+      expect(existsSync(join(d, '.agents/skills/roadmap'))).toBe(false);
+      expect(existsSync(join(d, '.claude/skills/roadmap'))).toBe(false);
+      expect(f.reset?.[0]).toContain('(edited by hand; --force)');
+      // once onboard has set the note done, update leaves skills of that name alone
+      const a = join(d, 'AGENTS.md');
+      writeFileSync(a, readFileSync(a, 'utf8').replace('reins:reset pending', 'reins:reset done'));
+      put(d, '.agents/skills/roadmap/SKILL.md', '---\nname: roadmap\ndescription: ours\n---\n');
+      await run(d);
+      expect(existsSync(join(d, '.agents/skills/roadmap/SKILL.md'))).toBe(true);
+    });
+
+    it('on a terminal, a hand-edited old skill is deleted only on yes', async () => {
+      for (const answer of [false, true]) {
+        const d = await old03('0.3.4', 'single');
+        const skill = join(d, '.agents/skills/merge/SKILL.md');
+        writeFileSync(skill, `${readFileSync(skill, 'utf8')}\nmine\n`);
+        const p = scriptedPrompter([true, answer, true]);
+        await runUpdate({ cwd: d, detectVendors: claude, prompter: p, forceWithLease: 'deny' });
+        expect(existsSync(skill), String(answer)).toBe(!answer);
+      }
+    });
   });
 
   describe('moving a 0.2.0 install to 0.3 (019 S-15, design §7)', () => {

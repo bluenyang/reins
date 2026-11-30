@@ -154,11 +154,14 @@ program
 program
   .command('update')
   .description(
-    're-apply the packaged harness; ask before overwriting hand-edited files; move 0.x installs to 0.3',
+    're-apply the packaged harness; ask before overwriting hand-edited files; move 0.x installs to 0.3 and 0.3 installs to 0.4',
   )
   .option('--dry-run', 'show what would change')
   .option('--yes', 'do not ask for confirmation (also deletes the listed 0.x working files)')
-  .option('--force', 'overwrite generated files edited by hand')
+  .option(
+    '--force',
+    'overwrite generated files edited by hand (and delete hand-edited skills 0.4 no longer ships)',
+  )
   .option('--json')
   .action(async (o: { dryRun?: boolean; yes?: boolean; force?: boolean; json?: boolean }) => {
     // on a terminal, show the plan and ask first (design §9); otherwise run as before

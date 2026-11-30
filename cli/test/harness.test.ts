@@ -87,7 +87,7 @@ describe('harness sources match the design (docs/design.md)', () => {
       'harness/templates/plan.md',
       'harness/templates/knowledge.md',
       ...readdirSync(join(ROOT, '.agents/spec'), { recursive: true })
-        .map(String)
+        .map((f) => String(f).replaceAll('\\', '/'))
         .filter((f) => /(^|\/)(spec|plan(-\d+)?)\.md$/.test(f))
         .map((f) => `.agents/spec/${f}`),
     ];

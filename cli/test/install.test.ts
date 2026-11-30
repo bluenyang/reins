@@ -500,7 +500,12 @@ describe('the two profiles (spec 025 R-8, D-5)', () => {
     existsSync(join(d, dir))
       ? readdirSync(join(d, dir), { recursive: true, withFileTypes: true })
           .filter((e) => e.isFile())
-          .map((e) => join(e.parentPath, e.name).slice(join(d, dir).length + 1))
+          // the same on Windows: readdirSync names folders with \\ there
+          .map((e) =>
+            join(e.parentPath, e.name)
+              .slice(join(d, dir).length + 1)
+              .replaceAll('\\', '/'),
+          )
           .toSorted()
       : [];
 

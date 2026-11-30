@@ -55,6 +55,23 @@ describe('harness sources match the design (docs/design.md)', () => {
     expect(rules.find((r) => r.id === 'C4')?.patterns).toContain('.env.*');
   });
 
+  it('the harness changelog has a line for every unit of 0.3.2 (022 S-29, V-11)', () => {
+    const t = readFileSync(join(HARNESS, 'CHANGELOG.md'), 'utf8');
+    const s = t.slice(t.indexOf('## 0.3.2'), t.indexOf('## 0.3.1'));
+    for (const k of [
+      'One flow after the approvals',
+      'Adjusting the spec while working',
+      'Two audits per version',
+      'Accepted findings',
+      'agents-md-guide.md',
+      'Where a loop ends',
+      'Merge, review and retro',
+      'The report of `update`',
+      'The PM is the model in the conversation',
+    ])
+      expect(s, k).toContain(k);
+  });
+
   it('templates and knowledge seeds pass their own schemas (convention layer)', () => {
     // Isolated from the developer's local .loctx/: only committed sources are copied (S-4).
     const tmp = mkdtempSync(join(tmpdir(), 'reins-conv-'));

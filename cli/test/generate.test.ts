@@ -7,7 +7,14 @@ import { runInstall } from '../src/commands/install.js';
 import { defaultsAsker } from '../src/lib/ask.js';
 import { localDelegation, renderDelegation, WRITES } from '../src/lib/agents-md.js';
 import { GROUPS, type BindingsV2 } from '../src/lib/bindings.js';
-import { forcePushRules, generateVendorFiles, readGroup } from '../src/lib/generate.js';
+import {
+  denyRules,
+  forcePushRules,
+  generateVendorFiles,
+  mergeReleaseRules,
+  readGroup,
+} from '../src/lib/generate.js';
+import { redLines } from '../src/lib/harness.js';
 import { deniedBy } from './helpers/claude-bash-rule.js';
 import { splitFrontmatter } from '../src/lib/skills.js';
 
@@ -158,5 +165,94 @@ describe('Claude Code generator (design §6)', () => {
       'git commit -m x -n',
     ])
       expect(deniedBy(rules, denied), denied).toBeDefined();
+  });
+});
+
+describe('merging and releasing are denied (spec 025 R-3, D-4)', () => {
+  const C6 = ['gh pr merge', 'npm publish', 'gh release create', 'gh workflow run'];
+  const rules = mergeReleaseRules(C6, ['master']);
+
+  it('denies the merge and release commands and every push to the default branch', () => {
+    for (const denied of [
+      'gh pr merge',
+      'gh pr merge 42 --rebase --delete-branch',
+      'npm publish',
+      'npm publish --tag next',
+      'gh release create v1.0.0 --notes x',
+      'gh workflow run publish.yml -f version=1.0.0',
+      'git push origin master',
+      'git push -u origin master',
+      'git push upstream master',
+      'git push origin master --tags',
+      'git push origin HEAD:master',
+      'git push origin fix/x:master',
+      'git push origin HEAD:refs/heads/master',
+      'git push origin --delete master',
+    ])
+      expect(deniedBy(rules, denied), denied).toBeDefined();
+  });
+
+  it('never blocks pushing a work branch', () => {
+    for (const allowed of [
+      'git push',
+      'git push -u origin docs/0.4-reset',
+      'git push origin feat/master-list',
+      'git push origin feature/master',
+      'git push origin master-fix',
+      'git push origin fix/x:fix/x',
+      'git push origin HEAD:feat/x',
+      'git push origin master:fix/backup', // the default branch as the source, a work branch as the target
+      'git push --force-with-lease origin fix/0.4',
+      'gh pr create --fill',
+      'gh pr view 42',
+      'npm pack',
+    ])
+      expect(deniedBy(rules, allowed), allowed).toBeUndefined();
+    // the whole team list: secrets, force push and these together still let a work branch through
+    const all = denyRules(redLines(join(process.cwd(), 'harness')), ['master']);
+    for (const ok of ['git push -u origin docs/0.4-reset', 'git push origin HEAD:feat/x'])
+      expect(deniedBy(all, ok), ok).toBeUndefined();
+    expect(deniedBy(all, 'git push origin master')).toBeDefined();
+  });
+
+  it('install reads the default branch into install.yaml; the deny rules name it', async () => {
+    const d = await installed(['claude'], 'light');
+    // a fresh repository: HEAD names the branch git init made
+    const head = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], {
+      cwd: d,
+      encoding: 'utf8',
+    }).trim();
+    const pin = readFileSync(join(d, '.agents/harness/install.yaml'), 'utf8');
+    expect(pin).toContain(`default_branch: ${head}`);
+    const deny = generateVendorFiles(d).writes.find(
+      (w) => w.path === '.claude/settings.json',
+    )!.deny!;
+    expect(deny).toContain(`Bash(git push * ${head})`);
+    expect(deny).toContain('Bash(gh pr merge *)');
+    // another name pinned by hand is what the rules follow
+    writeFileSync(
+      join(d, '.agents/harness/install.yaml'),
+      pin.replace(/default_branch: .*/, 'default_branch: trunk'),
+    );
+    const now = generateVendorFiles(d).writes.find(
+      (w) => w.path === '.claude/settings.json',
+    )!.deny!;
+    expect(now).toContain('Bash(git push *:trunk)');
+    expect(now).not.toContain(`Bash(git push * ${head})`);
+  });
+
+  it('a default branch read from origin/HEAD; unknown covers main and master', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'reins-gen-'));
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: d, stdio: 'ignore' });
+    git('init', '-q', '-b', 'work');
+    git('update-ref', 'refs/remotes/origin/trunk', '4b825dc642cb6eb9a060e54bf8d69288fbee4904');
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    const { defaultBranch } = await import('../src/lib/git.js');
+    expect(defaultBranch(d)).toBe('trunk');
+    git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+    expect(defaultBranch(d)).toBeNull(); // HEAD is "work", no main or master
+    const deny = denyRules(redLines(join(process.cwd(), 'harness')));
+    for (const b of ['main', 'master'])
+      expect(deniedBy(deny, `git push origin ${b}`), b).toBeDefined();
   });
 });

@@ -118,8 +118,36 @@ export function forcePushRules(): string[] {
   ];
 }
 
-/** C4 patterns → Claude Code deny rules. A pattern that would also hide an allowed template (`.env.*` vs `.env.example`) is narrowed. */
-export function denyRules(lines: RedLine[]): string[] {
+/**
+ * Merging and releasing, which a person does (spec 025 R-3, D-4): each C6 command alone or with arguments,
+ * and `git push` to the default branch — `<remote> <branch>`, any `<src>:<branch>` (`HEAD:<branch>`
+ * included) and `<src>:refs/heads/<branch>`, with any flags before. A work branch push is not matched: the
+ * branch name must be the whole last word, or the part after a colon. Globs over the command string, so
+ * `git -C`, variables, aliases, scripts and a bare `git push` on the default branch get past (design §6).
+ */
+export function mergeReleaseRules(commands: string[], defaults: string[]): string[] {
+  const rules: string[] = [];
+  for (const c of commands) rules.push(`Bash(${c})`, `Bash(${c} *)`);
+  for (const b of defaults)
+    rules.push(
+      `Bash(git push * ${b})`,
+      `Bash(git push * ${b} *)`,
+      `Bash(git push *:${b})`,
+      `Bash(git push *:${b} *)`,
+      `Bash(git push *:refs/heads/${b})`,
+      `Bash(git push *:refs/heads/${b} *)`,
+    );
+  return rules;
+}
+
+/** When install could not tell the default branch, both usual names are covered. */
+export const UNKNOWN_DEFAULT = ['main', 'master'];
+
+/**
+ * Red lines → Claude Code deny rules: C4 patterns (a pattern that would also hide an allowed template,
+ * `.env.*` vs `.env.example`, is narrowed), force push and hook bypass, and C6 merging and releasing.
+ */
+export function denyRules(lines: RedLine[], defaults: string[] = UNKNOWN_DEFAULT): string[] {
   const c4 = lines.find((r) => r.id === 'C4');
   const globs = new Set<string>();
   for (const p of c4?.patterns ?? []) {
@@ -140,6 +168,8 @@ export function denyRules(lines: RedLine[]): string[] {
     for (const t of ['Read', 'Edit']) rules.push(`${t}(${g.startsWith('**/') ? g : `**/${g}`})`);
   // force push and hook bypass: the user runs these, never an agent (force-with-lease: per person)
   rules.push(...forcePushRules());
+  // merging and releasing: a person does these (spec 025 R-3)
+  rules.push(...mergeReleaseRules(lines.find((r) => r.id === 'C6')?.commands ?? [], defaults));
   return rules;
 }
 
@@ -208,11 +238,15 @@ export function generateVendorFiles(root: string, rd: Reader = workTreeReader(ro
   });
   const redText = rd.read(`${harness}/policy/common-red-lines.yaml`);
   if (redText !== undefined) {
-    const deny = denyRules((parse(redText) as { rules: RedLine[] }).rules);
+    // the default branch install read (install.yaml), else both usual names
+    const pin = rd.read(`${harness}/install.yaml`);
+    const branch = pin ? (parse(pin) as { default_branch?: unknown } | null)?.default_branch : null;
+    const defaults = typeof branch === 'string' && branch ? [branch] : UNKNOWN_DEFAULT;
+    const deny = denyRules((parse(redText) as { rules: RedLine[] }).rules, defaults);
     out.writes.push({
       path: '.claude/settings.json',
       content: `${JSON.stringify({ $schema: SETTINGS_SCHEMA, permissions: { deny } }, null, 2)}\n`,
-      why: 'secrets, force push, hook bypass',
+      why: 'secrets, force push, hook bypass, merging and releasing',
       deny,
     });
   }

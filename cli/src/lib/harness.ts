@@ -29,6 +29,8 @@ export interface RedLine {
   text: string;
   patterns?: string[];
   allowed?: string[];
+  /** commands an agent never runs; each becomes a deny rule (C6: merging and releasing) */
+  commands?: string[];
 }
 
 export function redLines(dir: string): RedLine[] {

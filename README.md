@@ -42,7 +42,7 @@ How each of these decisions was reached is in [docs/conversation/](docs/conversa
 
 ## Status
 
-**0.3.4 is the latest release.** 0.4 is on `master` and not released yet; this page describes 0.4. What
+**0.4.0 is the latest release.** What
 changed in each version is in [CHANGELOG.md](CHANGELOG.md), and what comes next in the
 [roadmap](docs/ROADMAP.md).
 

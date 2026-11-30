@@ -13,7 +13,7 @@ jobs:
       issues: write # creates labels that do not exist yet
     steps:
       # reads only .github/labeler.yaml from the base branch; the PR's code is never checked out
-      - uses: actions/labeler@v5
+      - uses: actions/labeler@v7
         with:
           configuration-path: .github/labeler.yaml
           sync-labels: true

@@ -267,6 +267,9 @@ export const V1_ROLE_MAP: Record<string, { group: Group; role?: string }> = {
 
 const DROPPED_V1_KEYS = ['escalation', 'limits'] as const;
 
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
 /**
  * A version-1 `bindings.yaml` (`roles.<r>: {vendor, model, enabled, fallback, parallel}`, `vendors`)
  * as version 2. A role's `fallback` moves with its model; `parallel` has no place. The result is single mode; the converted groups take effect once the user switches to
@@ -275,8 +278,6 @@ const DROPPED_V1_KEYS = ['escalation', 'limits'] as const;
 export function convertV1(v1: Record<string, unknown>): { doc: BindingsV2; notes: string[] } {
   const notes: string[] = [];
   const doc: BindingsV2 = { schema: 'reins/bindings@2', mode: 'single' };
-  const isObj = (v: unknown): v is Record<string, unknown> =>
-    typeof v === 'object' && v !== null && !Array.isArray(v);
   const roles = isObj(v1['roles']) ? v1['roles'] : {};
   const bindingOf = (v: unknown): Binding | null =>
     isObj(v) && typeof v['vendor'] === 'string' && typeof v['model'] === 'string'

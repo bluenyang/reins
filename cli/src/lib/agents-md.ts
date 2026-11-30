@@ -244,7 +244,7 @@ export function resetNote(profile: 'light' | 'full'): string {
     'whether to split `.loctx/ROADMAP.local.md` into notes under `.loctx/intent/`',
     'whether to split the gates into areas (the `gates` skill, or `reins config gates`)',
     `the profile in \`.agents/harness/bindings.yaml\` is \`${profile}\`, which keeps how the harness worked — confirm it; \`reins config\` changes it`,
-    'the records up to 0.3 (`.agents/intent/`, `.agents/audit/`) are reference material, not current rules; a spec in progress can be continued',
+    'the records up to 0.3 (`.agents/intent/`, `.agents/audit/`) are reference material, not current rules — ask the person whether to remove them from the repository; before removing, check open branches and pull requests for specs under `.agents/intent/` and move them to `.agents/spec/` on that branch, move what work in progress still needs into notes under `.loctx/intent/`, point links to the records at the last commit that has them, and keep `.agents/audit/` (with a `.gitkeep`) for audits a person starts',
   ];
   return [
     RESET_PENDING,

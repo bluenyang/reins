@@ -333,6 +333,20 @@ describe('reins update', () => {
         expect(n).toContain(g);
     });
 
+    it('the reset to-do offers removing the 0.3 records, open branches first (0.4.0-rc.2 cleanup trial)', () => {
+      // in the trial, allot's open PR still held its spec under .agents/intent/: removing the folder on master first conflicts
+      for (const n of [resetNote('light'), resetNote('full')]) {
+        expect(n).toContain('ask the person whether to remove them from the repository');
+        expect(n).toContain('open branches and pull requests');
+        expect(n).toContain('move them to `.agents/spec/` on that branch');
+        expect(n).toContain('`.loctx/intent/`');
+        expect(n).not.toContain('a spec in progress can be continued');
+      }
+      const onboard = readFileSync(join(process.cwd(), 'skills/onboard/SKILL.md'), 'utf8');
+      expect(onboard).toContain('ask whether to remove them from the repository');
+      expect(onboard).toContain('open branches and pull requests');
+    });
+
     it('the tidy and reset notes do not block other work; onboarding and reconcile come first (0.4.0-rc.1 trial)', () => {
       // in the rc.1 trial an agent refused the person's request because the reset note said "do this first"
       const nonBlocking = 'It does not block other work';

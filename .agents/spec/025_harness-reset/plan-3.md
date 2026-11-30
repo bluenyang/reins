@@ -3,7 +3,7 @@ spec: 025
 plan: 3
 title: update로 옮기기, 문서, 적용
 from: R-12, R-13, R-14, R-15
-agreed: —
+agreed: { at: 2026-11-30, words: "진행" }
 ---
 
 # plan 3 — `update`로 옮기기, 문서, 실제 저장소 적용

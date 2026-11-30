@@ -3,7 +3,7 @@ spec: 025
 plan: 1
 title: area별 gate
 from: R-5, D-1, D-2
-agreed: —
+agreed: { at: 2026-11-30, words: "진행" }
 ---
 
 # plan 1 — area별 gate

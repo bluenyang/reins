@@ -2,7 +2,7 @@
 id: 025
 slug: harness-reset
 version: 0.4.0
-status: draft
+status: in-progress
 intent: docs/conversation/2026-11-30_0.4-reset.md · .loctx/ROADMAP.local.md "하네스를 줄이고 사람의 확인점을 세움"
 ---
 

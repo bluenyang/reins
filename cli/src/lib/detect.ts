@@ -263,7 +263,7 @@ export function exclusion(name: string, body: string): string | null {
 /** A `pre<x>`/`post<x>` script of another script `x`: an npm lifecycle hook, not a gate. */
 const lifecycle = (name: string, scripts: Record<string, string>) => {
   const m = /^(?:pre|post)(.+)$/.exec(name);
-  return !!m && m[1]! in scripts;
+  return !!m && (m[1] as string) in scripts;
 };
 
 /** A gate name from a script name: `:` cannot stand in a gates.yaml key the gate script reads (024 A-3). */
@@ -297,6 +297,9 @@ function makeTargets(text: string): Map<string, { deps: string[]; recipe: string
 }
 
 const MAKE_TARGETS = ['check', 'lint', 'test', 'build', 'vet', 'verify'];
+
+/** A workflow command that is never a gate, whatever its name. */
+const skip = (cmd: string) => exclusion('', cmd) !== null;
 
 /** The pieces of a body split into words, quoted words unquoted (for the workspace forms). */
 const pieceWords = (piece: string) => piece.split(' ').map(unquote);
@@ -466,7 +469,6 @@ export function detectCandidates(root: string): Candidate[] {
     }
 
   // pull-request workflows (S-8)
-  const skip = (cmd: string) => exclusion('', cmd) !== null;
   for (const r of ciRuns(root, compound, skip)) {
     const same =
       out.find((c) => c.status !== 'excluded' && c.cmd === r.cmd) ??

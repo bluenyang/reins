@@ -60,7 +60,7 @@ export function sourceThere(root: string, from: string): boolean {
     try {
       const s = (JSON.parse(readFileSync(join(root, pkg[1]!), 'utf8')) as { scripts?: object })
         .scripts;
-      return !!s && pkg[2]! in s;
+      return !!s && (pkg[2] as string) in s;
     } catch {
       return false;
     }
@@ -81,6 +81,9 @@ export function sourceThere(root: string, from: string): boolean {
 }
 
 const pieceWords = (cmd: string) => cmd.trim().split(/\s+/);
+
+const scriptOf = (cmd: string) =>
+  cmd.split(' ').find((w) => ['test', 'vet', 'build', 'check', 'lint'].includes(w));
 
 /**
  * Pair the gates of the file with the candidates (024 S-11): the same command is the same gate whatever
@@ -113,8 +116,6 @@ export function gateStatus(
       }
   };
   const same = (g: FileGate, c: Candidate) => normal(c.from) === normal(g.from!);
-  const scriptOf = (cmd: string) =>
-    cmd.split(' ').find((w) => ['test', 'vet', 'build', 'check', 'lint'].includes(w));
   pass((g, c) => c.cmd === g.cmd);
   pass((g, c) => same(g, c) && c.name === g.name, true);
   pass((g, c) => same(g, c) && c.script === scriptOf(g.cmd), true);

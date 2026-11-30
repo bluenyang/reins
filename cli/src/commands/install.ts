@@ -295,6 +295,9 @@ export function configRunsGateScript(
 export const RUNS_REINS =
   /@bluenyang\/reins|reins\.js\b|(^|[\s;&|])reins\s+(check|hook|gate|status)\b/;
 
+/** A back or exit answer from a prompt. */
+const isNav = (v: unknown): v is typeof BACK | typeof EXIT => v === BACK || v === EXIT;
+
 /** `reins install` (design §9): place the harness, ask, propose hooks, mark onboarding. Never writes history. */
 export async function runInstall(o: InstallOptions): Promise<InstallResult> {
   const root = repoRoot(o.cwd ?? process.cwd());
@@ -335,7 +338,6 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
   const screens = o.mode === 'manual' ? o.prompter : undefined;
   const line = askerPrompter(o.asker); // the piped, line-based form
   const cancelled = (): InstallResult => ({ root, generation: gen, notes, cancelled: true });
-  const isNav = (v: unknown): v is typeof BACK | typeof EXIT => v === BACK || v === EXIT;
   if (!hasBindings && !team.v1) {
     if (screens) {
       const picked = await screens.multiselect<Tool>({
@@ -581,15 +583,15 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
       addHooks = yes === true;
     }
     for (const { stage, cur } of files) {
-      const line = hookLine(stage);
+      const gateLine = hookLine(stage);
       if (cur.includes('# reins:begin hooks')) {
         // a block an earlier reins wrote: its body becomes the one line. A block that runs reins is 0.x
         // and `update` removes it as a whole; one that already is the line stays.
         const held: string[] = [];
         const next = cur.replace(HOOK_BLOCK, (block, body: string) => {
-          if (RUNS_REINS.test(body) || body.trim() === line) return block;
+          if (RUNS_REINS.test(body) || body.trim() === gateLine) return block;
           held.push(...body.split('\n').filter((l) => l.trim()));
-          return `# reins:begin hooks\n${line}\n# reins:end hooks`;
+          return `# reins:begin hooks\n${gateLine}\n# reins:end hooks`;
         });
         if (next === cur) continue;
         add(`.husky/${stage}`, next, 'hook: the gate script');
@@ -599,7 +601,7 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
       } else if (addHooks && !runsGateScript(cur, stage))
         add(
           `.husky/${stage}`,
-          `${cur.replace(/\s*$/, '')}\n# reins:begin hooks\n${line}\n# reins:end hooks\n`.replace(
+          `${cur.replace(/\s*$/, '')}\n# reins:begin hooks\n${gateLine}\n# reins:end hooks\n`.replace(
             /^\n/,
             '',
           ),

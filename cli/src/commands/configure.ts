@@ -131,6 +131,15 @@ export function refreshAgents(root: string, doc: BindingsV2, modeFrom?: string):
   return text !== before;
 }
 
+const refuseBindings = (why: string): ConfigureResult => ({
+  refused: why,
+  code: 1,
+  changed: [],
+  roles: [],
+});
+const groupOf = (name: string): Group | null =>
+  (GROUPS as string[]).includes(name) ? (name as Group) : null;
+
 /** `reins config bindings` (design §9): the flag form of the models-and-roles screen. */
 export async function configureBindings(o: ConfigureBindingsOptions): Promise<ConfigureResult> {
   const root = repoRoot(o.cwd ?? process.cwd());
@@ -154,33 +163,27 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     : structuredClone(team.doc);
   const next: Partial<BindingsV2> = structuredClone(base);
   const changed: string[] = [];
-  const refuse = (why: string): ConfigureResult => ({
-    refused: why,
-    code: 1,
-    changed: [],
-    roles: [],
-  });
-  const groupOf = (name: string): Group | null =>
-    (GROUPS as string[]).includes(name) ? (name as Group) : null;
 
   for (const pair of o.set ?? []) {
     const eq = pair.indexOf('=');
     const target = pair.slice(0, eq).trim();
     const b = eq > 0 ? parseBinding(pair.slice(eq + 1)) : null;
-    if (!target || !b) return refuse(`"${pair}" is not target=model`);
+    if (!target || !b) return refuseBindings(`"${pair}" is not target=model`);
     if (target === 'default')
-      return refuse(
+      return refuseBindings(
         'the PM is the model in the conversation — there is nothing to set; assign models to the groups that need another one',
       );
     const [g, role] = target.split('.');
     const group = groupOf(g ?? '');
-    if (!group) return refuse(`unknown group "${g}" — groups: ${GROUPS.join(', ')}`);
+    if (!group) return refuseBindings(`unknown group "${g}" — groups: ${GROUPS.join(', ')}`);
     const roles = GROUP_ROLES[group];
     next.groups = { ...next.groups };
     const spec = { ...next.groups[group] };
     if (role) {
       if (!roles.includes(role))
-        return refuse(`unknown role "${role}" in ${group} — roles: ${roles.join(', ') || group}`);
+        return refuseBindings(
+          `unknown role "${role}" in ${group} — roles: ${roles.join(', ') || group}`,
+        );
       // a new model keeps the role's fallback; the check below refuses it when they are now the same
       const kept = spec.roles?.[role]?.fallback;
       spec.roles = { ...spec.roles, [role]: kept ? { ...b, fallback: kept } : b };
@@ -196,13 +199,13 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     const eq = pair.indexOf('=');
     const group = groupOf(pair.slice(0, eq).trim());
     if (!group || (group !== 'pl' && group !== 'advisor'))
-      return refuse(`"${pair}": several models are for pl and advisor only`);
+      return refuseBindings(`"${pair}": several models are for pl and advisor only`);
     const list = pair
       .slice(eq + 1)
       .split(',')
       .map(parseBinding)
       .filter((x): x is Binding => x !== null);
-    if (!list.length) return refuse(`"${pair}" names no model`);
+    if (!list.length) return refuseBindings(`"${pair}" names no model`);
     next.groups = { ...next.groups };
     const { vendor: _v, model: _m, ...rest } = next.groups[group] ?? {};
     next.groups[group] = { ...rest, models: list };
@@ -210,7 +213,7 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
   }
   for (const name of o.off ?? []) {
     const group = groupOf(name);
-    if (!group) return refuse(`unknown group "${name}" — groups: ${GROUPS.join(', ')}`);
+    if (!group) return refuseBindings(`unknown group "${name}" — groups: ${GROUPS.join(', ')}`);
     next.groups = { ...next.groups };
     if (o.local) {
       // an empty group in the personal file switches the team's off for this person (mergeLocal, 023 S-20)
@@ -229,37 +232,39 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     const target = pair.slice(0, eq).trim();
     const value = eq > 0 ? pair.slice(eq + 1).trim() : '';
     const b = value === 'none' ? null : parseBinding(value);
-    if (!target || (!b && value !== 'none')) return refuse(`"${pair}" is not target=model|none`);
+    if (!target || (!b && value !== 'none'))
+      return refuseBindings(`"${pair}" is not target=model|none`);
     const [g, role] = target.split('.');
     const group = groupOf(g ?? '');
-    if (!group) return refuse(`unknown group "${g}" — groups: ${GROUPS.join(', ')}`);
+    if (!group) return refuseBindings(`unknown group "${g}" — groups: ${GROUPS.join(', ')}`);
     const where = o.local ? 'your personal file' : 'bindings.yaml';
     next.groups = { ...next.groups };
     const spec = { ...next.groups[group] };
     if (role) {
       if (!GROUP_ROLES[group].includes(role))
-        return refuse(
+        return refuseBindings(
           `unknown role "${role}" in ${group} — roles: ${GROUP_ROLES[group].join(', ') || group}`,
         );
       const own = spec.roles?.[role];
       if (!own)
         return b
-          ? refuse(
+          ? refuseBindings(
               `${group}.${role} has no model of its own in ${where} — set it with --set ${group}.${role}=<model>, or give the group a fallback`,
             )
-          : refuse(`${group}.${role} has no fallback to clear in ${where}`);
+          : refuseBindings(`${group}.${role} has no fallback to clear in ${where}`);
       if (!b && !own.fallback)
-        return refuse(`${group}.${role} has no fallback to clear in ${where}`);
+        return refuseBindings(`${group}.${role} has no fallback to clear in ${where}`);
       const { fallback: _old, ...rest } = own;
       spec.roles = { ...spec.roles, [role]: b ? { ...rest, fallback: b } : rest };
     } else {
       if (b && !spec.vendor && !spec.models?.length)
-        return refuse(
+        return refuseBindings(
           `${group} has no model in ${where} — set it with --set ${group}=<model> first (a fallback goes with the model beside it)`,
         );
       // clearing what is not there must not write an empty group: in the personal file `{}` switches
       // the team's group off for that person
-      if (!b && !spec.fallback) return refuse(`${group} has no fallback to clear in ${where}`);
+      if (!b && !spec.fallback)
+        return refuseBindings(`${group} has no fallback to clear in ${where}`);
       if (b) spec.fallback = b;
       else delete spec.fallback;
     }
@@ -267,14 +272,14 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     changed.push(`${target} fallback`);
   }
   const wrong = fallbackProblems(next);
-  if (wrong.length) return refuse(wrong.join('; '));
+  if (wrong.length) return refuseBindings(wrong.join('; '));
   if (o.mode && next.mode !== o.mode) {
     next.mode = o.mode;
     changed.push('mode');
   }
   if (o.profile) {
     if (o.local)
-      return refuse(
+      return refuseBindings(
         'the profile is the team’s: it decides which files are committed — set it without --local',
       );
     if (next.profile !== o.profile) {
@@ -295,7 +300,7 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     for (const pair of o.tools ?? []) {
       const [name, state] = pair.split('=').map((s) => s.trim());
       if (!name || (state !== 'on' && state !== 'off'))
-        return refuse(`"${pair}" is not tool=on|off`);
+        return refuseBindings(`"${pair}" is not tool=on|off`);
       const cli = vs.find((v) => v.name === name)?.cli ?? next.tools[name]?.cli ?? name;
       next.tools[name] = { ...next.tools[name], cli, use: state === 'on' };
     }
@@ -303,7 +308,8 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
   }
 
   const problems = o.local ? [] : validateBindings({ ...next, schema: 'reins/bindings@2' });
-  if (problems.length) return refuse(`the result would not be valid: ${problems.join('; ')}`);
+  if (problems.length)
+    return refuseBindings(`the result would not be valid: ${problems.join('; ')}`);
   const wrote = JSON.stringify(next) !== JSON.stringify(base);
   // a file from an earlier reins may still name a PM model; it goes when the file is written (design §5)
   if (wrote && next.default) {

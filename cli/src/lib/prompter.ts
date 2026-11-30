@@ -128,14 +128,16 @@ export function scriptedPrompter(
   };
 }
 
+/** The option whose value or label is `raw`. */
+const pick = <T>(raw: string, options: Option<T>[]): T | undefined =>
+  options.find((o) => String(o.value) === raw || o.label === raw)?.value;
+
 /**
  * Non-TTY bridge over the line-based `Asker`: each question is asked as one line and its answer parsed.
  * select/multiselect take a value (or label) / a comma-separated list; confirm takes y/n; text takes the line.
  * The default shown is the initial value.
  */
 export function askerPrompter(asker: Asker): Prompter {
-  const pick = <T>(raw: string, options: Option<T>[]): T | undefined =>
-    options.find((o) => String(o.value) === raw || o.label === raw)?.value;
   return {
     async select(q) {
       const d = String(q.initial ?? q.options[0]?.value ?? '');

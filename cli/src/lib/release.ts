@@ -90,7 +90,7 @@ export function draftRelease(root: string): ReleaseDraft[] {
   const dir = join(root, '.github/workflows');
   if (!existsSync(dir)) return [];
   const out: ReleaseDraft[] = [];
-  for (const f of readdirSync(dir).sort()) {
+  for (const f of readdirSync(dir).toSorted()) {
     if (!/\.ya?ml$/.test(f)) continue;
     let doc: unknown;
     try {

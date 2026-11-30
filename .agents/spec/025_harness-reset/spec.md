@@ -109,17 +109,27 @@ rc 전에 로컬 빌드를 기준 프로젝트 복제본(croffle, allot, pipit-b
 
 **D-1 바뀐 파일.** pre-commit은 `git diff --cached --name-only`, pre-push는 훅 stdin의 원격 ref와 로컬 ref 사이 diff(새 브랜치면 기본 브랜치와의 merge-base부터)로 구한다. 그 밖의 단계(`manual`, `ci`)는 모든 gate를 돌린다. 파일 목록과 글롭 대조는 POSIX sh와 awk로 한다(`*`, `**`, `?`). 어느 area에도 닿지 않는 파일만 바뀌었으면 늘 도는 gate만 돈다. 로그에는 돌린 gate와 건너뛴 gate, 그 이유를 적는다.
 
-**D-2 gates.yaml 2판.**
+**D-2 gates.yaml 2판.** reins가 쓰는 블록 표기만 읽는다. 흐름 표기(`{ }`, `[ ]`)는 awk 파서를 크게 키워 받지 않는다.
 ```yaml
 schema: reins/gates@2
 areas:
-  cli:  [cli/**, test/**, package.json, pnpm-lock.yaml]
-  docs: [docs/**, "*.md"]
+  cli:
+    - cli/**
+    - package.json
+  docs:
+    - docs/**
+    - "*.md"
 gates:
-  lint:      { cmd: pnpm lint, areas: [cli], on: [pre-commit] }
-  test:      { cmd: pnpm test, areas: [cli], on: [pre-push] }
+  lint:
+    cmd: pnpm lint
+    areas:
+      - cli
+    on:
+      - pre-commit
+order:
+  - lint
 ```
-흐름 표기(`{ }`, `[ ]`)를 스크립트가 읽어야 하므로 awk 파서를 넓힌다. 1판의 블록 표기도 계속 읽는다. `on`이 없으면 모든 단계에서 돈다.
+1판의 키(`cmd`, `optional`, `order`)는 그대로다. `areas`가 없는 gate는 늘 돌고, `on`이 없으면 모든 단계에서 돈다. 읽지 못하는 모양이면 지금처럼 아무것도 돌리기 전에 멈춘다.
 
 **D-3 스킬 파일.** 각 SKILL.md는 500줄 아래로 둔다. 여섯 절 형식, "다음 스킬", 위임 절의 고정 첫 문장은 없앤다. 스킬은 원본 `skills/`에서 `.agents/skills/`와 `.claude/skills/`로 복사하는 지금 방식을 그대로 쓴다.
 

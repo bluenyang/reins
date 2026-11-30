@@ -5,18 +5,25 @@
 reins는 BlueNyang이 BlueNyang과 Team Croffle의 저장소를 위해 만듭니다. 이슈와 풀 리퀘스트를
 환영합니다. 이 문서는 사람이든 에이전트든 이 저장소에서 일하는 방식을 설명합니다.
 
-## 이 저장소는 자기가 배포하는 흐름을 따릅니다
+## 이 저장소는 자기가 배포하는 하네스를 따릅니다
 
-모든 변경은 [design.ko.md](design.ko.md) §3의 흐름을 탑니다(R66). 0.3 개발 동안 이 저장소는 reins 하네스를 설치하지 않고 이 흐름을 손으로 따릅니다.
+변경은 [design.ko.md](design.ko.md) §3의 스킬과 사람의 확인점을 따릅니다(R66). 보통은 다음 순서로 가지만
+강제하지는 않습니다.
 
-1. **로드맵** — 아이디어는 `.loctx/ROADMAP.local.md`에, 메인테이너와 정리된 것만 `docs/ROADMAP.md`에.
-2. **Intent** — 방향과 계획을 `.agents/intent/<NNN>_<slug>/intent.md`에 적습니다. intent는 메인테이너만
-   승인합니다. 보통은 이슈로 제안하면 됩니다.
-3. **Spec** — intent에서 나온 요구사항 `S-n`, 작업 단위 `W-n`, 검증 기준 `V-n`, 그리고 메인테이너가
-   진행이나 수정으로 답하는 3~5줄 요약입니다.
-4. **작업 단위** — 하나에 커밋 하나, 커밋마다 `pnpm check` 통과. 리뷰한 뒤 테스트, 머지, 감사를 거칩니다.
+1. **Intent** — 아이디어를 이야기하며 `.loctx/intent/`(이 머신에만 있음)에 적습니다. 메인테이너가 정리한
+   것은 버전의 주요 변경으로 `docs/ROADMAP.md`에 올립니다. 보통은 이슈로 제안하면 됩니다.
+2. **Spec** — `.agents/spec/<NNN>_<slug>/spec.md`에 왜 하는지, 요구 `R-n`, 기초 설계 `D-n`, 버린 대안을
+   적습니다.
+3. **Plan** — 같은 폴더의 `plan.md`나 `plan-<n>.md`에 바꿀 파일과 순서, 위험, 검증을 적습니다. plan마다
+   메인테이너가 확인하고, 그 말을 `agreed: { at, words }`로 남깁니다.
+4. **구현과 리뷰** — 의미 있는 단위로 커밋하고, 커밋마다 `pnpm check`를 통과합니다. PR diff로 첫 리뷰를
+   받고, 고친 것을 증명할 수 없을 때만 한 번 더 받습니다.
+5. **머지와 배포** — 메인테이너가 합니다.
 
-오타나 깨진 링크 같은 작은 수정에는 intent가 필요 없습니다. 동작이 바뀌는 변경에는 필요합니다.
+작은 수정(결함, 오타, 깨진 링크)은 한 area 안에서 끝나고 공개 진입점, 스키마, 의존성, 마이그레이션을
+건드리지 않으면 빠른 길로 갑니다. spec과 plan 없이 첫 리뷰만 받습니다. 이 저장소가 자기 하네스를 0.4로
+옮기기 전까지는(0.4.0 rc 뒤 `reins update`로) `AGENTS.md`에 0.3 흐름이 남아 있습니다. 그동안은
+`AGENTS.md`를 따릅니다.
 
 ## 준비
 
@@ -39,8 +46,8 @@ pnpm build       # cli/src → cli/dist
   `master`에 직접 커밋하지 않습니다.
 - **커밋**은 끝난 단위마다 하나씩 하고, 커밋마다 `pnpm check`를 통과해야 합니다. 메시지는
   `type(scope): title`, 한 줄 요약, 불릿 순서입니다. 스테이징은 경로를 지정해서 합니다.
-- **하네스 원본**은 `harness/`와 `skills/`에 있습니다. 0.3 개발 동안 이 저장소에는 설치하지 않고,
-  0.3이 나오면 `reins update`로 자기 이전합니다.
+- **하네스 원본**은 `harness/`와 `skills/`에 있습니다. 이 저장소에 설치된 사본은 설치한 reins로만
+  바꾸고(`reins update`, `reins config`), 그 변경은 따로 커밋합니다. 0.4.0 rc가 나오면 0.4로 옮깁니다.
 - **문서**는 영어가 기본이고 한국어판(`*.ko.md`)을 함께 두며 서로 링크합니다(R67).
 - **비밀 정보** — `.env`, `.env.*.local`, `secrets/**`, `*.properties`, `*.key`, `*.pem`은 읽지도
   커밋하지도 않습니다.
@@ -49,15 +56,17 @@ pnpm build       # cli/src → cli/dist
 ## 풀 리퀘스트
 
 어떤 intent나 이슈를 위한 것인지, 무엇이 바뀌었는지, 어떻게 검증했는지 적어 주세요. 게이트
-출력은 요약하지 말고 그대로 붙여 주세요. 작업은 `type/topic` 브랜치와 PR로만 `master`에 들어가며, `master`에 직접 push하지 않습니다. deployer(또는 메인테이너)가 PR을 열고 `gh pr checks --watch`로 기다린 뒤, 필수 체크가 모두 초록일
-때만 `gh pr merge --rebase --delete-branch`로 머지합니다. 빨간 체크는 머지하지 않습니다. 릴리스는
+출력은 요약하지 말고 그대로 붙여 주세요. 작업은 `type/topic` 브랜치와 PR로만 `master`에 들어가며, `master`에 직접 push하지 않습니다. deployer(또는 메인테이너)가 작업 브랜치를 push하고 PR을 연 뒤 `gh pr checks --watch`로 기다립니다.
+에이전트는 머지하지 않습니다. 메인테이너가 필수 체크가 모두 초록일 때만 `gh pr merge --rebase
+--delete-branch`로 머지합니다. 빨간 체크는 머지하지 않습니다. 릴리스는
 메인테이너가 결정하며, stable 릴리스는 언제나 명시적인 결정이 있어야 합니다.
 
 ## 릴리스
 
 릴리스는 GitHub Actions의 **publish**(`.github/workflows/publish.yml`)로 합니다. 먼저
-`CHANGELOG.md`를 고칩니다. rc는 버전 감사를 마친 뒤 `version=<V>-rc.<N>`으로 실행합니다. rc 뒤
-수정은 안정화 작업 단위이고, 그 뒤 다음 rc를 냅니다. stable은 메인테이너가 지시할 때만 `version=<V>`로 실행하며 현재
+`CHANGELOG.md`를 고칩니다. rc는 버전의 plan을 마치면 메인테이너가
+`version=<V>-rc.<N>`으로 실행합니다(위험 감사를 원하면 그 전에). rc 뒤 수정은 안정화이고, 그 뒤 다음
+rc를 냅니다. stable은 메인테이너가 지시할 때만 `version=<V>`로 실행하며 현재
 `master` 헤드에 `v<V>-rc.*` 태그가 있어야 합니다(`dry_run`은 검사와 패키징만 합니다). 전체 게이트를 돌리고, 토큰 없이 trusted publishing으로 npm에 **staged**로 올린 뒤, 버전을 커밋하고
 태그를 붙입니다. 메인테이너가 2FA로 승인해야(npmjs.com → Staged Packages, 또는
 `npm stage approve <stage-id>`) 실제로 배포됩니다. GitHub Releases는 쓰지 않습니다.

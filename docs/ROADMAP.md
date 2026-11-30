@@ -106,7 +106,7 @@ State: **0.3.4 published** (2026-11-25, stable from the rc.2 commit; rc.1 2026-1
 
 ## 0.4 — less harness, a place for the human
 
-State: **planned** (rewritten 2026-11-30; spec 025). The plan of 2026-11-19 (agent hooks, forced re-review of every fix) is dropped. The trigger was another project, where the review → re-implement → gate loop ran for more than six hours and used a large share of the token budget. Why: [the design conversation of 2026-11-30](conversation/2026-11-30_0.4-reset.md) (Korean).
+State: **in work, not released yet** (rewritten 2026-11-30; spec 025). The plan of 2026-11-19 (agent hooks, forced re-review of every fix) is dropped. The trigger was another project, where the review → re-implement → gate loop ran for more than six hours and used a large share of the token budget. Why: [the design conversation of 2026-11-30](conversation/2026-11-30_0.4-reset.md) (Korean).
 
 - **Skills, not a flow.** No enforced order of steps; the model picks the skill that fits (`intent`, `spec`, `plan`, `implement`, `review`, `gates`). Release documents, the audit and the retro are skills only a person starts.
 - **Human checkpoints.** A person states the requirements, confirms the plan, checks the completion report, merges, and releases (rc included). In between the agent goes on without asking. Merge and release commands are denied to the agents.

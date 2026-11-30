@@ -151,6 +151,8 @@ function value(v,   out, c, i, n) {
   sub(/^ +/, "", v)
   if (v == "") return ""
   c = substr(v, 1, 1)
+  # a comment where the value would start: no value (YAML reads null)
+  if (c == "#") return ""
   if (c == "|" || c == ">") fail("a multi-line value")
   if (c == "&" || c == "*") fail("an anchor or alias")
   if (c == "{" || c == "[") fail("flow style")
@@ -187,6 +189,10 @@ function value(v,   out, c, i, n) {
 function word(v) { sub(/^ +/, "", v); sub(/ +#.*$/, "", v); sub(/ +$/, "", v); return v }
 # one list item: "- <value>"
 function item(l,   v) {
+  # the items of one list stand at one indentation; a list at two is no YAML
+  match(l, /^ */)
+  if (lind == "") lind = RLENGTH
+  else if (RLENGTH != lind) fail("a list item at another indentation")
   v = l; sub(/^ *-/, "", v); v = value(v)
   if (v == "") fail("an empty list item")
   return v
@@ -216,7 +222,7 @@ function addto(kind, v) {
 /^[ \t]*$/ || /^[ \t]*#/ { next }
 /^\t/ || /^ +\t/ { if (sec == "gates" || sec == "order" || sec == "areas") fail("a tab in the indentation"); next }
 /^[^ ]/ {
-  sec = $0; sub(/:.*/, "", sec); lst = ""
+  sec = $0; sub(/:.*/, "", sec); lst = ""; lind = ""
   if (sec == "gates") hasGates = 1
   if (sec == "order") hasOrder = 1
   if (sec == "gates" || sec == "order" || sec == "areas") {
@@ -234,7 +240,7 @@ sec == "areas" && (/^  - / || /^  -$/ || /^    - / || /^    -$/) {
 }
 sec == "areas" && /^  [^ ]/ {
   if (!match($0, /^  [^ :]+:/)) fail("an area that is not a name")
-  area = substr($0, 3, RLENGTH - 3)
+  area = substr($0, 3, RLENGTH - 3); lind = ""
   if (area in adef) fail("the area " area " twice")
   adef[area] = 1; agc[area] = 0; anames[++nareas] = area
   v = value(substr($0, RLENGTH + 1))
@@ -244,7 +250,7 @@ sec == "areas" && /^  [^ ]/ {
 sec == "areas" { fail("an area entry that is not a list item") }
 sec == "gates" && /^  [^ ]/ {
   if (!match($0, /^  [^ :]+:/)) fail("a gate that is not a name")
-  name = substr($0, 3, RLENGTH - 3); lst = ""
+  name = substr($0, 3, RLENGTH - 3); lst = ""; lind = ""
   if (word(substr($0, RLENGTH + 1)) != "") fail("flow style")
   if (name in seen) fail("the gate " name " twice")
   seen[name] = 1; names[++count] = name
@@ -255,7 +261,7 @@ sec == "gates" && (/^ +- / || /^ +-$/) { fail("a list item outside areas or on")
 sec == "gates" && /^    [^ ]/ {
   if (name == "") fail("a key outside a gate")
   key = $0; sub(/^ +/, "", key); sub(/:.*/, "", key)
-  t = $0; sub(/^ *[^:]*:/, "", t); lst = ""
+  t = $0; sub(/^ *[^:]*:/, "", t); lst = ""; lind = ""
   if (key == "cmd") { cmd[name] = value(t); if (cmd[name] == "") fail("an empty cmd") }
   else if (key == "optional") { if (word(t) == "true") opt[name] = 1 }
   else if (key == "areas" || key == "on") {

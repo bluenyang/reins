@@ -721,6 +721,17 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
       6,
     ],
     ['a tab in the indentation', `areas:\n  a:\n\t- x\ngates:\n  a:\n    cmd: X\n`, 3],
+    // review of PR #57: a list whose items stand at two indentations is no YAML
+    [
+      'a list item at another indentation',
+      `gates:\n  a:\n    cmd: X\n    on:\n      - pre-commit\n    - pre-push\n`,
+      6,
+    ],
+    [
+      'a list item at another indentation',
+      `areas:\n  a:\n    - x/**\n  - y/**\ngates:\n  a:\n    cmd: X\n`,
+      4,
+    ],
   ])('refuses %s in the version 2 keys (line %i) and runs nothing', (why, body, line) => {
     const d = repo([]);
     writeFileSync(
@@ -731,6 +742,19 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
     expect(r.status).toBe(2);
     expect(r.stderr).toContain(`line ${line}: ${why}`);
     expect(existsSync(join(d, 'ran.txt'))).toBe(false);
+  });
+
+  it('a comment as the value of on or areas is no value: the gate runs at every stage, in every area', () => {
+    // review of PR #57: `on: # …` was read as the stage "#"
+    const d = repo2(
+      V2.replace(
+        /(  lint:\n    cmd: [^\n]*\n)(?:    [^\n]*\n)*/,
+        '$1    areas: # any\n    on: # any stage\n',
+      ),
+    );
+    const r = commitFiles(d, { 'a.txt': 'x\n' });
+    expect(r.ran).toContain('lint');
+    expect(r.text).toContain('run lint: always');
   });
 
   it('leaves no file of its own behind in the log folder', () => {

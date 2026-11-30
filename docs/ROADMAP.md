@@ -120,6 +120,13 @@ State: **in work, not released yet** (rewritten 2026-11-30; spec 025). The plan 
 - **Moving with `update`.** What 0.4 no longer has is removed from 0.3 installs; clean-up that needs a person is left as an AGENTS.md marker for `onboard`.
 - Moved to 0.5: knowledge by role.
 
+### 0.4.1 — folders that are not git repositories, gates from agent hooks
+
+State: **planned** (maintainer, 2026-11-30).
+
+- **Installing into a folder that is not a git repository.** Without a git root, the folder reins runs in is the root. For a hub that holds several repositories, the harness and the skills sit once at the hub's root, and each repository is an area.
+- **Gates run from agent hooks too.** The hook tool is a choice that follows the stack. An agent tool's hook calls `run-gates.sh` when the work ends or right before an action that is hard to undo, such as a push, and only the gates of the repositories that changed run. Not at every edit or commit, which can be undone. The first setup (`onboard`) settles the areas and gates of each repository with the person and adds the hook. Claude Code first; other tools as their hooks are confirmed.
+
 ## 0.5 — rollout
 
 - Application to Team Croffle repositories, repository by repository with the owner's permission.

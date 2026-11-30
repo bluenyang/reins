@@ -3,7 +3,7 @@ spec: 025
 plan: 2
 title: 스킬, AGENTS.md, 사람의 확인점, profile
 from: R-1, R-2, R-3, R-4, R-6, R-7, R-8, R-9, R-10, R-11, D-3, D-4, D-5
-agreed: —
+agreed: { at: 2026-11-30, words: "진행" }
 ---
 
 # plan 2 — 스킬, AGENTS.md, 사람의 확인점, profile

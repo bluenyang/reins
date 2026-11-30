@@ -48,6 +48,10 @@ describe('harness sources match the design (docs/design.md)', () => {
     expect(c6.commands).toEqual([
       'gh pr merge',
       'npm publish',
+      'pnpm publish',
+      'yarn publish',
+      'yarn npm publish',
+      'bun publish',
       'gh release create',
       'gh workflow run',
     ]);

@@ -140,12 +140,31 @@ export function mergeReleaseRules(commands: string[], defaults: string[]): strin
   return rules;
 }
 
+/**
+ * Pushing tags, which releases (spec 025 R-3): `--tags` and `--follow-tags` anywhere after `git push`, and a
+ * `refs/tags/` refspec as its own word or after a colon. A tag pushed by its bare name (`git push origin
+ * v1.0`) looks like a branch and gets past, as do `git -C`, variables and aliases (design §6).
+ */
+export function tagPushRules(): string[] {
+  const rules: string[] = [];
+  for (const flag of ['--tags', '--follow-tags'])
+    rules.push(
+      `Bash(git push ${flag})`,
+      `Bash(git push ${flag} *)`,
+      `Bash(git push * ${flag})`,
+      `Bash(git push * ${flag} *)`,
+    );
+  rules.push('Bash(git push * refs/tags/*)', 'Bash(git push *:refs/tags/*)');
+  return rules;
+}
+
 /** When install could not tell the default branch, both usual names are covered. */
 export const UNKNOWN_DEFAULT = ['main', 'master'];
 
 /**
  * Red lines → Claude Code deny rules: C4 patterns (a pattern that would also hide an allowed template,
- * `.env.*` vs `.env.example`, is narrowed), force push and hook bypass, and C6 merging and releasing.
+ * `.env.*` vs `.env.example`, is narrowed), force push and hook bypass, and C6 merging and releasing
+ * (its commands, pushes to the default branch, tag pushes).
  */
 export function denyRules(lines: RedLine[], defaults: string[] = UNKNOWN_DEFAULT): string[] {
   const c4 = lines.find((r) => r.id === 'C4');
@@ -170,6 +189,7 @@ export function denyRules(lines: RedLine[], defaults: string[] = UNKNOWN_DEFAULT
   rules.push(...forcePushRules());
   // merging and releasing: a person does these (spec 025 R-3)
   rules.push(...mergeReleaseRules(lines.find((r) => r.id === 'C6')?.commands ?? [], defaults));
+  rules.push(...tagPushRules());
   return rules;
 }
 

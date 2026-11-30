@@ -16,8 +16,9 @@ rules:
   - id: C5
     text: Bypassing hooks (--no-verify) or massaging gate output (pipes that hide the exit code).
   - id: C6
-    text: Merging and releasing — merging a pull request, pushing to the default branch, publishing a package, creating a release or a tag, dispatching a workflow. A person does these; an agent goes as far as pushing its work branch and opening the pull request.
-    commands: ['gh pr merge', 'npm publish', 'gh release create', 'gh workflow run']
+    text: Merging and releasing — merging a pull request, pushing to the default branch, publishing a package, creating or pushing a tag, creating a release, dispatching a workflow. A person does these; an agent goes as far as pushing its work branch and opening the pull request.
+    # each command alone or with arguments becomes a deny rule; reins adds pushes to the default branch and tag pushes (--tags, --follow-tags, refs/tags/)
+    commands: ['gh pr merge', 'npm publish', 'pnpm publish', 'yarn publish', 'yarn npm publish', 'bun publish', 'gh release create', 'gh workflow run']
   - id: C7
     text: Reversing a recorded decision (knowledge/) without the user.
   - id: C8

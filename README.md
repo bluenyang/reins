@@ -42,9 +42,8 @@ How each of these decisions was reached is in [docs/conversation/](docs/conversa
 
 ## Status
 
-**0.4.0 is the latest release.** What
-changed in each version is in [CHANGELOG.md](CHANGELOG.md), and what comes next in the
-[roadmap](docs/ROADMAP.md).
+**0.4.0 is the latest release.** What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and what
+comes next in the [roadmap](docs/ROADMAP.md).
 
 ```sh
 npx @bluenyang/reins install

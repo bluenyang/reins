@@ -11,9 +11,9 @@
 [![AGENTS.md](https://img.shields.io/badge/AGENTS.md-supported-555)](https://agents.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-555)](https://agentskills.io)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-D97757?logo=claude&logoColor=white)](https://code.claude.com)
-[![Codex](https://img.shields.io/badge/Codex-supported-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
-[![Gemini](https://img.shields.io/badge/Gemini%20%2F%20agy-supported-4285F4?logo=googlegemini&logoColor=white)](https://geminicli.com)
-[![Cursor](https://img.shields.io/badge/Cursor%20Agent-supported-000000?logo=cursor&logoColor=white)](https://cursor.com)
+[![Codex](https://img.shields.io/badge/Codex-delegation-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
+[![Antigravity](https://img.shields.io/badge/Antigravity%20(agy)-delegation-4285F4?logo=google&logoColor=white)](https://antigravity.google)
+[![Cursor](https://img.shields.io/badge/Cursor%20Agent-delegation-000000?logo=cursor&logoColor=white)](https://cursor.com)
 
 **AI를 활용하는 프로젝트의 세팅을 일관되게 유지하고, 반복은 에이전트가, 최종 결정은 사람이 하도록 합니다.**
 
@@ -39,7 +39,7 @@ npx @bluenyang/reins install
 
 - **기본은 단일 에이전트입니다.** 에이전트 하나(PM)가 일을 합니다. 조사, 리뷰, 감사처럼 읽기 위주의 일이나 서로 독립된 기능을 나란히 만들 때는 같은 모델의 서브에이전트를 쓸 수 있습니다. 멀티는 역할군(PM, PL, Planner, Implementer, Executor, Advisor, Auditor)에 모델을 할당해 켜고, 모델이 없는 군의 일은 PM이 합니다. 근거는 Anthropic의 [Building agents: When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop)(2026-10-22)입니다.
 - **흐름이 아니라 스킬입니다.** 모델이 `.agents/skills/`의 스킬을 설명을 보고 고릅니다. 순서를 강제하지 않고, 작은 수정은 빠른 길로 갑니다(spec과 plan 없이 첫 리뷰만). `AGENTS.md`에는 코드로 알 수 없는 것만 둡니다. 위임 표, 사람이 하는 일, 배치, 그리고 프로젝트 자신의 절입니다.
-- **사람은 다섯 곳에서 나섭니다.** 요구를 말하고, plan을 확인하고, 완료 보고를 확인하고, 머지하고, 배포합니다(rc 포함). 그 사이에서 에이전트는 묻지 않고 진행합니다. 머지, 패키지 배포, 릴리스, 기본 브랜치나 태그로의 push는 `.claude/settings.json`에서 에이전트에게 막혀 있어, 에이전트는 작업 브랜치를 push하고 PR을 여는 데까지 갑니다.
+- **사람은 다섯 곳에서 나섭니다.** 요구를 말하고, plan을 확인하고, 완료 보고를 확인하고, 머지하고, 배포합니다(rc 포함). 그 사이에서 에이전트는 묻지 않고 진행합니다. Claude Code에서는 머지, 패키지 배포, 릴리스, 기본 브랜치나 태그로의 push가 `.claude/settings.json`에서 막혀 있어(강제가 아니라 실수를 막는 장치), 에이전트는 작업 브랜치를 push하고 PR을 여는 데까지 갑니다.
 - **리뷰는 멈출 때를 압니다.** 첫 리뷰는 반드시 받고, 정확성만 봅니다. 머지를 막는 것은 Important뿐이고, 고친 것을 증명할 수 있으면(테스트 통과, 오류가 사라짐) 다시 리뷰하지 않습니다.
 - **gate는 area로 나눕니다.** `gates.yaml`이 area와 경로를 잇고, 훅은 바뀐 파일이 닿은 area의 gate만 돌립니다. area가 없는 gate는 늘 돌고, `gates.yaml` 자체가 바뀌면 모든 gate가 돕니다. 전체 검사는 CI가 합니다.
 - **감사는 선택입니다.** 사람이 시작할 때만 돌고, 위험만 봅니다. 비밀, 레드라인, 되돌릴 수 없는 변경, 근거 없는 검사입니다.
@@ -61,7 +61,9 @@ npx @bluenyang/reins install
 
 ## 스킬 쓰기
 
-설치한 뒤에는 평소처럼 에이전트와 이야기하면 됩니다. 말이 스킬의 설명과 맞으면 에이전트가 그 스킬을 고릅니다. 직접 부를 수도 있습니다. Claude Code에서는 `/plan`, Codex에서는 `$plan`이나 `/skills`입니다.
+설치한 뒤에는 평소처럼 에이전트와 이야기하면 됩니다. 말이 스킬의 설명과 맞으면 에이전트가 그 스킬을 고릅니다. 직접 부를 수도 있습니다. 예를 들어 Claude Code에서는 `/intent`입니다.
+
+Claude Code는 스킬, `rs-*` 서브에이전트, deny 규칙까지 모두 연동됩니다. Codex, Antigravity, Cursor Agent는 위임 표의 실행 줄로 부릅니다. `AGENTS.md`와 `.agents/skills/`를 읽는 에이전트라면 이것들을 함께 쓰지만, 도구마다 실제로 확인해 보지는 않았습니다.
 
 | 이렇게 말하면 | 스킬 | 나오는 것 |
 |---|---|---|
@@ -71,7 +73,7 @@ npx @bluenyang/reins install
 | "진행", "구현해 줘" | `implement` | 커밋, PR, 완료 보고 |
 | "리뷰해 줘"(push할 때마다도) | `review` | 리뷰 한 번, 고친 것을 증명할 수 없을 때만 재리뷰 |
 | "검사가 느려", "검사를 더하자" | `gates` | `gates.yaml` 제안 — 빼는 것부터 |
-| `/release`, `/audit`, `/retro` | `release`, `audit`, `retro` | 릴리스 노트, 위험 감사, 회고 — 요청할 때만 |
+| "릴리스 노트 써 줘", Claude Code의 `/release`(`audit`, `retro`도 같음) | `release`, `audit`, `retro` | 릴리스 노트, 위험 감사, 회고 — 이름을 불러야만 돕니다 |
 
 `install`이나 `update` 뒤의 첫 대화는 `onboard`로 시작합니다. 프로젝트를 읽고, 사람에게 묻고, `AGENTS.md`의 프로젝트 절을 쓰거나 정리합니다.
 

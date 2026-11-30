@@ -30,12 +30,14 @@ const detect = () =>
     detected: name === 'claude',
   }));
 
-async function repo(): Promise<string> {
+/** An install; `full` by default here, since most of these tests look at the rs-* agents it brings. */
+async function repo(profile: 'light' | 'full' = 'full'): Promise<string> {
   const d = mkdtempSync(join(tmpdir(), 'reins-config-'));
   execFileSync('git', ['init', '-q'], { cwd: d });
   writeFileSync(join(d, 'package.json'), '{}');
   await runInstall({
     mode: 'auto',
+    profile,
     asker: defaultsAsker,
     cwd: d,
     detectVendors: detect,
@@ -152,7 +154,8 @@ describe('reins config (019 S-6, design §9)', () => {
     });
     expect(code).toBe(0);
     expect(out).toContain('mode: single');
-    expect(out).toContain('audit: required every version');
+    expect(out).toContain('profile: full');
+    expect(out).toContain("audit (when a person asks): the PM's model (a fresh run)");
     expect(out).toContain('every role: the PM');
     expect(out).toContain('reins config bindings --set');
     expect(snapshot(d)).toEqual(before);
@@ -177,7 +180,7 @@ describe('reins config (019 S-6, design §9)', () => {
     expect(p.asked).toEqual([]);
   });
 
-  it('on a terminal the main screen lists models, tools, mode, audit, gates, then exit', async () => {
+  it('on a terminal the main screen lists models, tools, mode, profile, audit, gates, then exit', async () => {
     const d = await repo();
     const p = scriptedPrompter(['models', 'back', 'exit']);
     expect(await runConfig({ cwd: d, interactive: true, prompter: p, detectVendors: detect })).toBe(
@@ -192,6 +195,7 @@ describe('reins config (019 S-6, design §9)', () => {
       'models',
       'tools',
       'mode',
+      'profile',
       'audit',
       'gates',
       'lease',
@@ -243,13 +247,66 @@ describe('reins config (019 S-6, design §9)', () => {
     );
   });
 
-  it('switching the audit off asks once more', async () => {
+  it('the audit item sets the recommended audit model of the team file (spec 025 R-6)', async () => {
     const d = await repo();
-    const p = scriptedPrompter(['audit', false, 'audit', true, 'exit']);
+    const p = scriptedPrompter(['audit', 'one', 'claude', 'other', 'claude-fable-5-1', 'exit']);
     await runConfig({ cwd: d, interactive: true, prompter: p, detectVendors: detect });
+    expect(p.asked[0]?.labels).toContain("audit: the PM's model (a fresh run)");
     expect(readFileSync(join(d, '.agents/harness/bindings.yaml'), 'utf8')).toMatch(
-      /audit:\n\s+required: false/,
+      /auditor:\n\s+vendor: claude\n\s+model: claude-fable-5-1/,
     );
+    expect(readFileSync(join(d, '.agents/harness/bindings.yaml'), 'utf8')).not.toContain(
+      'required',
+    );
+  });
+
+  it('the profile item switches light and full: references, role files and rs-* follow (spec 025 R-8)', async () => {
+    const d = await repo('light');
+    await configureBindings({ cwd: d, mode: 'multi', set: ['implementer=claude-sonnet-5-5'] });
+    const rs = join(d, '.claude/agents/rs-implementer-code.md');
+    const refs = [
+      '.agents/skills/plan/references/procedure.md',
+      '.claude/skills/plan/references/procedure.md',
+    ];
+    expect(existsSync(rs)).toBe(false);
+    expect(existsSync(join(d, '.agents/harness/roles/pm.md'))).toBe(false);
+    const p = scriptedPrompter(['profile', 'full', 'exit']);
+    await runConfig({ cwd: d, interactive: true, prompter: p, detectVendors: detect });
+    expect(p.notes.join('\n')).toContain(
+      'profile full: the skills, role files and generated files follow',
+    );
+    expect(readFileSync(join(d, '.agents/harness/bindings.yaml'), 'utf8')).toMatch(
+      /^profile: full$/m,
+    );
+    expect(existsSync(rs)).toBe(true);
+    expect(existsSync(join(d, '.agents/harness/roles/pm.md'))).toBe(true);
+    for (const f of refs) expect(existsSync(join(d, f)), f).toBe(true);
+    expect(readFileSync(join(d, 'AGENTS.md'), 'utf8')).toContain('subagent `rs-implementer-code`');
+    // and back: everything full added goes, the skill bodies stay
+    const back = await configureBindings({ cwd: d, profile: 'light' });
+    expect(back.changed).toEqual(['profile']);
+    expect(back.profileFiles?.removed).toContain('.agents/harness/roles/pm.md');
+    expect(existsSync(rs)).toBe(false);
+    expect(existsSync(join(d, '.agents/harness/roles'))).toBe(false);
+    for (const f of refs) expect(existsSync(join(d, f)), f).toBe(false);
+    expect(existsSync(join(d, '.claude/skills/plan/SKILL.md'))).toBe(true);
+    expect(readFileSync(join(d, 'AGENTS.md'), 'utf8')).toContain(
+      '| implementer/code | claude claude-sonnet-5-5 | a subagent on `claude-sonnet-5-5` |',
+    );
+    // the profile is the team's
+    expect((await configureBindings({ cwd: d, local: true, profile: 'full' })).refused).toMatch(
+      /the team’s/,
+    );
+  });
+
+  it('writing the team file drops 0.3’s audit switch and says so', async () => {
+    const d = await repo();
+    const f = join(d, '.agents/harness/bindings.yaml');
+    writeFileSync(f, `${readFileSync(f, 'utf8')}audit:\n  required: true\n`);
+    expect((await configureBindings({ cwd: d, show: true })).refused).toBeUndefined();
+    const r = await configureBindings({ cwd: d, mode: 'multi' });
+    expect(r.changed).toContain('audit removed (the audit is optional and started by a person)');
+    expect(readFileSync(f, 'utf8')).not.toMatch(/^audit:/m);
   });
 });
 
@@ -476,7 +533,7 @@ describe('the PM is the model in the conversation (022 S-27..S-27b, V-9)', () =>
     ]);
     expect(readFileSync(join(d, TEAM), 'utf8')).not.toMatch(/^default:/m);
     expect(readFileSync(join(d, LOCAL), 'utf8')).toMatch(/^default:/m);
-    const l = await configureBindings({ cwd: d, local: true, audit: 'off' });
+    const l = await configureBindings({ cwd: d, local: true, mode: 'multi' });
     expect(l.changed).toContain('default removed (the PM is the model in the conversation)');
     expect(readFileSync(join(d, LOCAL), 'utf8')).not.toMatch(/^default:/m);
     // nothing to write: the key stays and nothing is announced

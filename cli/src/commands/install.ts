@@ -38,9 +38,23 @@ import {
   recordedForceWithLease,
   type ForceWithLease,
 } from '../lib/local-settings.js';
+import {
+  harnessInProfile,
+  outOfProfile,
+  PLUGIN_ONLY,
+  profileOf,
+  removeFiles,
+  skillFileInProfile,
+  type Profile,
+} from '../lib/profile.js';
 
 export interface InstallOptions {
   mode: 'manual' | 'auto';
+  /**
+   * The profile of a new bindings file (design §2, §9): given by `--profile`, else asked on a terminal, else
+   * light. An existing bindings file keeps its own; `reins config` changes it.
+   */
+  profile?: Profile;
   dryRun?: boolean;
   /** add the hook lines to an existing husky setup instead of proposing them */
   hooks?: boolean;
@@ -112,9 +126,6 @@ export function retiredFiles(installed: string[], upstream: string[]): string[] 
       (f === 'CHANGELOG.md' || UPSTREAM_DIRS.some((d) => f.startsWith(d))),
   );
 }
-
-/** Skills that ship with the plugin only and are not installed into a project. */
-const PLUGIN_ONLY = new Set(['reins-setup', 'setup']);
 
 /** The hook tool the project already uses (design §6), if any. */
 export function hookTool(root: string): 'husky' | 'lefthook' | 'pre-commit' | null {
@@ -302,11 +313,7 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     if (!existsSync(join(root, path))) add(path, content, why);
   };
 
-  // 1. upstream harness files
-  for (const f of harnessFiles(listFiles(up)))
-    add(`.agents/harness/${f}`, readFileSync(join(up, f), 'utf8'), 'upstream harness');
-
-  // 2. questions (manual) / detection (auto) — only for what does not exist yet
+  // 1. questions (manual) / detection (auto) — only for what does not exist yet
   const pendingBindings = o.pending?.find((p) => p.path === '.agents/harness/bindings.yaml');
   const team = pendingBindings
     ? { doc: parse(pendingBindings.content) as BindingsV2 }
@@ -350,6 +357,34 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
         if ((TOOL_NAMES as string[]).includes(v)) use.add(v as Tool);
     }
   }
+  // the profile of a new bindings file: asked on a terminal only; piped and non-interactive runs take light
+  let profile: Profile = o.profile ?? profileOf(team.doc);
+  if (!hasBindings && !team.v1 && !o.profile && screens) {
+    const pick = await screens.select<Profile>({
+      message: 'Profile of the harness',
+      options: [
+        { value: 'light', label: 'light', hint: 'skill bodies only (default)' },
+        {
+          value: 'full',
+          label: 'full',
+          hint: 'adds step-by-step references, role files and rs-* agents — for smaller models',
+        },
+      ],
+      initial: 'light',
+    });
+    if (isNav(pick)) return cancelled();
+    profile = pick;
+  }
+  if (hasBindings && o.profile && o.profile !== profileOf(team.doc)) {
+    profile = profileOf(team.doc);
+    notes.push(
+      `profile stays ${profile} (bindings.yaml) — change it with \`reins config\` (profile)`,
+    );
+  }
+
+  // 2. upstream harness files of this profile (the role files only in full)
+  for (const f of harnessFiles(listFiles(up)).filter((x) => harnessInProfile(x, profile)))
+    add(`.agents/harness/${f}`, readFileSync(join(up, f), 'utf8'), 'upstream harness');
   let language = pinned?.language;
   if (language === undefined) {
     if (screens) {
@@ -442,11 +477,14 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
   // 3. settings: a new bindings file in single mode (an old one is converted by update)
   let doc = team.doc;
   if (!doc && !team.v1) {
-    doc = defaultBindings(vs.map((v) => ({ name: v.name, cli: v.cli, use: use.has(v.name) })));
+    doc = defaultBindings(
+      vs.map((v) => ({ name: v.name, cli: v.cli, use: use.has(v.name) })),
+      profile,
+    );
     add(
       '.agents/harness/bindings.yaml',
       `# reins model assignment (design §5) — the user changes it with \`reins config\`; nothing reads it while you work\n${stringify(doc)}`,
-      'model assignment (single mode)',
+      `model assignment (single mode, profile ${profile})`,
     );
   }
   const { tier: _tier, ...keep } = pinned ?? {};
@@ -479,7 +517,7 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
   if (existsSync(skillsUp))
     for (const name of readdirSync(skillsUp).toSorted()) {
       if (PLUGIN_ONLY.has(name) || !existsSync(join(skillsUp, name, 'SKILL.md'))) continue;
-      for (const f of listFiles(join(skillsUp, name)))
+      for (const f of listFiles(join(skillsUp, name)).filter((x) => skillFileInProfile(x, profile)))
         add(
           `.agents/skills/${name}/${f}`,
           readFileSync(join(skillsUp, name, f), 'utf8'),
@@ -626,7 +664,10 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
   if (o.retire) {
     const harnessDir = join(root, '.agents/harness');
     const here = existsSync(harnessDir) ? listFiles(harnessDir) : [];
-    for (const f of retiredFiles(here, listFiles(up))) {
+    for (const f of retiredFiles(
+      here,
+      listFiles(up).filter((x) => harnessInProfile(x, profile)),
+    )) {
       retired.push(`.agents/harness/${f}`);
       applied.removed.push(`.agents/harness/${f}`);
       if (o.dryRun) continue;
@@ -640,6 +681,14 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
       }
     }
   }
+
+  // 8b. update: what this profile leaves out — the skills' references/ in light (the role files retire above)
+  if (o.retire)
+    for (const p of outOfProfile(root, profile).filter((x) => !applied.removed.includes(x))) {
+      retired.push(p);
+      applied.removed.push(p);
+      if (!o.dryRun) removeFiles(root, [p]);
+    }
 
   // 9. generated files from the installed harness (design §6) — never over a file reins did not write
   // a dry run computes the same plan without writing, so update can show hand-edited files first

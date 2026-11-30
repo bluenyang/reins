@@ -40,6 +40,7 @@ import { repoRoot } from '../lib/git.js';
 import { writeGenerated, type GenWriteResult } from '../lib/vendor-write.js';
 import { packageHarness } from '../lib/upstream.js';
 import { syncLocalDelegation } from '../lib/local-delegation.js';
+import { applyProfile, profileOf, type Profile } from '../lib/profile.js';
 
 export type Scope = 'local' | 'project';
 
@@ -54,8 +55,8 @@ export interface ConfigureBindingsOptions {
   /** `<group>=model`, `<group>.<role>=model`, or `=none` to clear — what to call when that model cannot be called */
   fallback?: string[];
   mode?: 'single' | 'multi';
-  /** `on` | `off` — whether the per-version audit is required */
-  audit?: 'on' | 'off';
+  /** light | full (design §2): the team's, so never with `local` */
+  profile?: Profile;
   /** `<tool>=on|off` — which agent tools are used */
   tools?: string[];
   /** re-detect the agent tools and record what is on PATH */
@@ -80,6 +81,8 @@ export interface ConfigureResult {
   modeChanged?: boolean;
   /** `.loctx/delegation.local.md` was written or removed (spec 020 S-1) */
   localDelegation?: 'written' | 'removed';
+  /** the profile changed: the files it adds or removes under `.agents/` */
+  profileFiles?: { written: string[]; removed: string[] };
 }
 
 /**
@@ -269,11 +272,14 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     next.mode = o.mode;
     changed.push('mode');
   }
-  if (o.audit) {
-    const required = o.audit === 'on';
-    if ((next.audit?.required ?? true) !== required) {
-      next.audit = { ...next.audit, required };
-      changed.push('audit');
+  if (o.profile) {
+    if (o.local)
+      return refuse(
+        'the profile is the team’s: it decides which files are committed — set it without --local',
+      );
+    if (next.profile !== o.profile) {
+      next.profile = o.profile;
+      changed.push('profile');
     }
   }
   if (o.detect || o.tools?.length) {
@@ -304,6 +310,11 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     delete next.default;
     changed.push('default removed (the PM is the model in the conversation)');
   }
+  // 0.3's audit switch is read but no longer used (design §5): it goes when the file is written
+  if (wrote && next.audit) {
+    delete next.audit;
+    changed.push('audit removed (the audit is optional and started by a person)');
+  }
   if (!wrote) {
     const doc = effective();
     return { changed: [], doc, roles: resolveRoles(doc) };
@@ -315,6 +326,9 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
   const teamNow = readTeam(root).doc!;
   const from = team.doc.mode ?? 'single';
   const modeChanged = from !== (teamNow.mode ?? 'single');
+  // a profile change adds or removes the role files and references before the generated copies follow
+  const profileFiles =
+    profileOf(teamNow) !== profileOf(team.doc) ? applyProfile(root, profileOf(teamNow)) : undefined;
   const generated = writeGenerated(root, generateVendorFiles(root), false);
   refreshAgents(root, teamNow, modeChanged ? from : undefined);
   return {
@@ -324,6 +338,7 @@ export async function configureBindings(o: ConfigureBindingsOptions): Promise<Co
     generated,
     modeChanged: modeChanged || undefined,
     localDelegation: local,
+    ...(profileFiles ? { profileFiles } : {}),
   };
 }
 

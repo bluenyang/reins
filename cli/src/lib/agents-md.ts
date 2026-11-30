@@ -10,6 +10,7 @@ import {
   type ResolvedRole,
   type BindingsV2,
 } from './bindings.js';
+import { profileOf } from './profile.js';
 
 /**
  * AGENTS.md managed blocks for 0.3 (design §5): the static blocks from the template plus the delegation
@@ -61,13 +62,23 @@ export const cliOf = (doc: BindingsV2, vendor: string): string =>
 export const FALLBACK_RULE =
   "When a role's call cannot be made (its CLI is missing, the model is refused or over its limit — not when you dislike the answer), use the role's `fallback` once, and say that you did and why in your report to the user and in the record of that step. Without a fallback, or when the fallback cannot be called either, stop and ask.";
 
+/**
+ * How to call a Claude role that has no `rs-*` file: in full, a general subagent given the role file; in
+ * light there are no role files (design §2), so a plain subagent of that model given the task.
+ */
+function claudeSubagent(doc: BindingsV2, r: ResolvedRole, model: string): string {
+  return profileOf(doc) === 'full'
+    ? `a general subagent on \`${model}\`, given the \`${r.role}\` section of \`.agents/harness/roles/${r.group}.md\``
+    : `a subagent on \`${model}\``;
+}
+
 /** The fallback part of a role's "how to call" cell; empty when the role has none. */
 function fallbackHow(doc: BindingsV2, r: ResolvedRole): string {
   const f = r.fallback;
   if (!f) return '';
   const how =
     f.vendor === 'claude'
-      ? `a general subagent on \`${f.model}\`, given the \`${r.role}\` section of \`.agents/harness/roles/${r.group}.md\``
+      ? claudeSubagent(doc, r, f.model)
       : callLine(f, cliOf(doc, f.vendor), WRITES.has(r.group));
   return `; fallback: ${f.vendor} ${f.model} — ${how}`;
 }
@@ -106,10 +117,11 @@ export function renderDelegation(
         if (b.vendor !== 'claude') how = callLine(b, cli, WRITES.has(r.group));
         else {
           const name = agents[k++]!.name;
-          how =
-            !local || local.teamAgents.some((a) => a.name === name && a.model === b.model)
-              ? `subagent \`${name}\``
-              : `a general subagent on \`${b.model}\`, given the \`${r.role}\` section of \`.agents/harness/roles/${r.group}.md\``;
+          // the rs-* file exists in full only; a personal table names it only when the team generated it
+          const generated = local
+            ? local.teamAgents.some((a) => a.name === name && a.model === b.model)
+            : profileOf(doc) === 'full';
+          how = generated ? `subagent \`${name}\`` : claudeSubagent(doc, r, b.model);
         }
         lines.push(
           `| ${r.group}/${r.role} | ${b.vendor} ${b.model} | ${how}${fallbackHow(doc, r)} |`,
@@ -145,7 +157,7 @@ export function localDelegation(
 ): string | null {
   if (renderDelegation(effective) === renderDelegation(team)) return null;
   const teamAgents =
-    team.mode === 'multi'
+    team.mode === 'multi' && profileOf(team) === 'full'
       ? resolveRoles(team)
           .filter((r) => r.on)
           .flatMap(claudeAgents)

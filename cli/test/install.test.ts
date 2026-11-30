@@ -82,7 +82,6 @@ describe('reins install (019, design §9)', () => {
     expect(r.refused).toBeUndefined();
     for (const p of [
       '.agents/harness/policy/common-red-lines.yaml',
-      '.agents/harness/roles/pm.md',
       '.agents/harness/templates/audit.md',
       '.agents/harness/bindings.yaml',
       '.agents/harness/gates.yaml',
@@ -92,6 +91,10 @@ describe('reins install (019, design §9)', () => {
     ])
       expect(existsSync(join(d, p)), p).toBe(true);
     expect(existsSync(join(d, '.agents/SKILLS.md'))).toBe(false);
+    // light by default: no role files, no references, no rs-* agents (spec 025 R-8, D-5)
+    expect(existsSync(join(d, '.agents/harness/roles'))).toBe(false);
+    expect(existsSync(join(d, '.agents/skills/plan/references'))).toBe(false);
+    expect(existsSync(join(d, '.claude/skills/plan/references'))).toBe(false);
     expect(existsSync(join(d, '.loctx/history'))).toBe(false); // install never writes history
     const agents = readFileSync(join(d, 'AGENTS.md'), 'utf8');
     for (const b of [
@@ -111,7 +114,8 @@ describe('reins install (019, design §9)', () => {
     const bindings = readFileSync(join(d, '.agents/harness/bindings.yaml'), 'utf8');
     expect(bindings).toContain('schema: reins/bindings@2');
     expect(bindings).toContain('mode: single');
-    expect(bindings).toMatch(/audit:\n\s+required: true/);
+    expect(bindings).toContain('profile: light');
+    expect(bindings).not.toMatch(/^audit:/m);
     expect(readFileSync(join(d, '.agents/harness/install.yaml'), 'utf8')).not.toMatch(/^tier:/m);
     expect(readFileSync(join(d, '.gitignore'), 'utf8')).toMatch(/^\.loctx\/$/m);
     const again = await runInstall({
@@ -476,6 +480,61 @@ describe('skill entry points (design §6)', () => {
     );
     await runInstall(opts);
     expect(existsSync(join(d, '.claude/skills/deploy-docs/SKILL.md'))).toBe(true);
+  });
+});
+
+describe('the two profiles (spec 025 R-8, D-5)', () => {
+  const opts = (d: string, profile?: 'light' | 'full') => ({
+    mode: 'auto' as const,
+    asker: defaultsAsker,
+    cwd: d,
+    detectVendors: onlyClaude,
+    ...(profile ? { profile } : {}),
+  });
+  /** Every file under a folder of the repository, relative to it. */
+  const files = (d: string, dir: string): string[] =>
+    existsSync(join(d, dir))
+      ? readdirSync(join(d, dir), { recursive: true, withFileTypes: true })
+          .filter((e) => e.isFile())
+          .map((e) => join(e.parentPath, e.name).slice(join(d, dir).length + 1))
+          .toSorted()
+      : [];
+
+  it('light copies the skill bodies only; full adds references and role files, same bodies', async () => {
+    const light = repo();
+    const full = repo();
+    await runInstall(opts(light));
+    await runInstall(opts(full, 'full'));
+    const refs = (d: string) =>
+      files(d, '.agents/skills').filter((f) => f.includes('/references/'));
+    expect(refs(light)).toEqual([]);
+    expect(refs(full)).toEqual([
+      'implement/references/procedure.md',
+      'intent/references/procedure.md',
+      'plan/references/procedure.md',
+      'review/references/procedure.md',
+      'spec/references/procedure.md',
+    ]);
+    // the copy for Claude Code follows the same profile
+    expect(files(full, '.claude/skills')).toEqual(files(full, '.agents/skills'));
+    expect(files(light, '.claude/skills')).toEqual(files(light, '.agents/skills'));
+    for (const f of files(light, '.agents/skills'))
+      expect(readFileSync(join(light, '.agents/skills', f), 'utf8'), f).toBe(
+        readFileSync(join(full, '.agents/skills', f), 'utf8'),
+      );
+    expect(files(light, '.agents/harness/roles')).toEqual([]);
+    expect(files(full, '.agents/harness/roles')).toContain('executor.md');
+    expect(readFileSync(join(full, '.agents/harness/bindings.yaml'), 'utf8')).toContain(
+      'profile: full',
+    );
+  });
+
+  it('an existing bindings file keeps its profile; --profile says how to change it', async () => {
+    const d = repo();
+    await runInstall(opts(d));
+    const r = await runInstall(opts(d, 'full'));
+    expect(r.notes.join('\n')).toContain('profile stays light (bindings.yaml)');
+    expect(files(d, '.agents/harness/roles')).toEqual([]);
   });
 });
 

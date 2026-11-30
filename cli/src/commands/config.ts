@@ -4,10 +4,18 @@ import {
   recordedForceWithLease,
 } from '../lib/local-settings.js';
 import { gatesScreen } from './config-gates.js';
-import { effectiveBindings, resolveRoles, type BindingsV2, type Group } from '../lib/bindings.js';
+import {
+  auditBinding,
+  effectiveBindings,
+  readTeam,
+  resolveRoles,
+  type BindingsV2,
+  type Group,
+} from '../lib/bindings.js';
+import { profileOf, type Profile } from '../lib/profile.js';
 import { newModelCache, vendors, type ModelCache, type Vendor } from '../lib/detect.js';
 import { repoRoot } from '../lib/git.js';
-import { groupLine, modelsScreen } from './config-models.js';
+import { auditScreen, groupLine, modelsScreen } from './config-models.js';
 import { configureBindings } from './configure.js';
 import { LOCAL_DELEGATION_NOTE } from '../lib/local-delegation.js';
 import { BACK, clackPrompter, EXIT, isInteractive, type Prompter } from '../lib/prompter.js';
@@ -28,11 +36,18 @@ export interface ConfigOptions {
 export const CONFIG_HINT =
   'change with: reins config bindings --set <group|group.role>=<model> [--fallback <group|group.role>=<model|none>] [--local]  (see: reins config bindings --help)';
 
-/** The effective settings as text: mode, audit, each role that is on. */
+/** The recommended audit model as a label: the auditor's, else a fresh run of the PM's model. */
+const auditLabel = (doc: BindingsV2 | null | undefined): string => {
+  const a = doc ? auditBinding(doc) : undefined;
+  return a ? `${a.vendor} ${a.model}` : "the PM's model (a fresh run)";
+};
+
+/** The effective settings as text: mode, profile, the recommended audit model, each role that is on. */
 export function formatBindings(doc: BindingsV2): string {
   const lines = [
     `  mode: ${doc.mode ?? 'single'}`,
-    `  audit: ${doc.audit?.required === false ? 'off (switched off by the user)' : 'required every version'}`,
+    `  profile: ${profileOf(doc)}`,
+    `  audit (when a person asks): ${auditLabel(doc)}`,
     '  PM: the model in the conversation',
   ];
   const on = resolveRoles(doc).filter((r) => r.on);
@@ -81,16 +96,18 @@ export async function runConfig(o: ConfigOptions = {}): Promise<number> {
     const doc = effectiveBindings(root);
     const lease = recordedForceWithLease(root);
     const v = await prompter.select<
-      'models' | 'tools' | 'mode' | 'audit' | 'gates' | 'lease' | 'exit'
+      'models' | 'tools' | 'mode' | 'profile' | 'audit' | 'gates' | 'lease' | 'exit'
     >({
       message: 'Configuration',
       options: [
         { value: 'models', label: 'models and roles configuration' },
         { value: 'tools', label: 'agent tools', hint: 'detect again, use or not' },
         { value: 'mode', label: `mode: ${doc?.mode ?? 'single'}` },
+        { value: 'profile', label: `profile: ${profileOf(readTeam(root).doc)}` },
         {
           value: 'audit',
-          label: `audit: ${doc?.audit?.required === false ? 'off' : 'required'}`,
+          label: `audit: ${auditLabel(doc)}`,
+          hint: 'the recommended model for an audit a person asks for',
         },
         { value: 'gates', label: 'gates', hint: 'the project checks: see them, find them again' },
         {
@@ -167,16 +184,33 @@ export async function runConfig(o: ConfigOptions = {}): Promise<number> {
       if (r.localDelegation) prompter.note(LOCAL_DELEGATION_NOTE(r.localDelegation));
       continue;
     }
-    const off = doc?.audit?.required !== false;
-    if (off) {
-      const sure = await prompter.confirm({
-        message: 'Switch the per-version audit off? Nothing will check that the flow was followed.',
-        initial: false,
+    if (v === 'profile') {
+      const current = profileOf(readTeam(root).doc);
+      const p = await prompter.select<Profile>({
+        message: 'Profile (the team’s: bindings.yaml)',
+        initial: current,
+        options: [
+          { value: 'light', label: 'light', hint: 'skill bodies only (default)' },
+          {
+            value: 'full',
+            label: 'full',
+            hint: 'adds step-by-step references, role files and rs-* agents — for smaller models',
+          },
+        ],
       });
-      if (sure !== true) continue;
+      if (typeof p === 'symbol') return 0;
+      const r = await configureBindings({ cwd: root, profile: p });
+      prompter.note(
+        r.refused
+          ? `not changed: ${r.refused}`
+          : r.changed.includes('profile')
+            ? `profile ${p}: the skills, role files and generated files follow — commit them`
+            : `profile ${p}: already so`,
+      );
+      continue;
     }
-    const r = await configureBindings({ cwd: root, audit: off ? 'off' : 'on' });
-    prompter.note(r.refused ? `not changed: ${r.refused}` : `audit ${off ? 'off' : 'required'}`);
-    if (r.localDelegation) prompter.note(LOCAL_DELEGATION_NOTE(r.localDelegation));
+    // the recommended audit model: the auditor group of the team file (design §9)
+    const r = await auditScreen({ root, prompter, detectVendors: detect, modelCache });
+    if (r === 'exit') return 0;
   }
 }

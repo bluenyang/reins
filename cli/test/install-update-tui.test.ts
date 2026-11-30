@@ -63,7 +63,14 @@ describe('manual install screens (spec S-8)', () => {
   it('screen answers land as the piped answers would (C-8)', async () => {
     const a = fixture();
     const b = fixture();
-    const probe = scriptedPrompter([['claude', 'openai'], 'en', true, ['server-test-go'], true]);
+    const probe = scriptedPrompter([
+      ['claude', 'openai'],
+      'light',
+      'en',
+      true,
+      ['server-test-go'],
+      true,
+    ]);
     await runInstall({
       mode: 'manual',
       asker: defaultsAsker,
@@ -73,6 +80,7 @@ describe('manual install screens (spec S-8)', () => {
     });
     expect(probe.asked.map((x) => x.kind)).toEqual([
       'multiselect',
+      'select', // the profile (spec 025 R-8)
       'select',
       'confirm',
       'multiselect',
@@ -86,7 +94,8 @@ describe('manual install screens (spec S-8)', () => {
       'copilot',
       'cursor',
     ]);
-    expect(probe.asked[3]?.values).toContain('server-test-go');
+    expect(probe.asked[1]?.values).toEqual(['light', 'full']);
+    expect(probe.asked[4]?.values).toContain('server-test-go');
     expect(probe.remaining()).toBe(0);
 
     await runInstall({
@@ -156,9 +165,9 @@ describe('update confirmation (spec S-9)', () => {
     });
     const pin = join(d, '.agents/harness/install.yaml');
     writeFileSync(pin, readFileSync(pin, 'utf8').replace(/version: .*/, 'version: 0.0.9'));
-    const role = join(d, '.agents/harness/roles/pl.md');
+    const role = join(d, '.agents/harness/templates/spec.md');
     writeFileSync(role, `${readFileSync(role, 'utf8')}\nold text\n`);
-    rmSync(join(d, '.agents/harness/roles/auditor.md')); // update recreates it: a created line
+    rmSync(join(d, '.agents/harness/templates/audit.md')); // update recreates it: a created line
     return d;
   }
   const opts = { detectVendors: detect, now: new Date(2026, 9, 28, 9, 0) };
@@ -178,9 +187,9 @@ describe('update confirmation (spec S-9)', () => {
     expect(p.asked.map((x) => x.kind)).toEqual(['confirm']);
     expect(shown).toMatch(/^reins update — cli .* → v.*, harness v0\.0\.9 → v/);
     expect(shown).toContain('(dry run)');
-    expect(shown).toContain('  ~ .agents/harness/roles/pl.md');
-    expect(shown).toContain('  + .agents/harness/roles/auditor.md');
-    expect(shown).not.toContain('  ~ .agents/harness/roles/auditor.md');
+    expect(shown).toContain('  ~ .agents/harness/templates/spec.md');
+    expect(shown).toContain('  + .agents/harness/templates/audit.md');
+    expect(shown).not.toContain('  ~ .agents/harness/templates/audit.md');
     expect(snapshot(d)).toEqual(before);
   });
 
@@ -198,7 +207,7 @@ describe('update confirmation (spec S-9)', () => {
         ),
       );
     expect(skip(sa)).toEqual(skip(sb));
-    expect(sa['.agents/harness/roles/pl.md']).not.toContain('old text');
+    expect(sa['.agents/harness/templates/spec.md']).not.toContain('old text');
   });
 
   it('plan shows a removed file, the bindings conversion and the 0.x pieces', () => {

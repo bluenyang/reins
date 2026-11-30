@@ -37,6 +37,12 @@ export interface GroupSpec {
 export interface BindingsV2 {
   schema: 'reins/bindings@2';
   mode?: 'single' | 'multi';
+  /** light (the default): skill bodies only; full: references, role files and `rs-*` agents (design §2) */
+  profile?: 'light' | 'full';
+  /**
+   * No longer used (0.4, design §5): the audit is optional and started by a person. The key stays valid so a
+   * file written by an earlier reins still loads; `config` drops it when it writes the file.
+   */
   audit?: { required?: boolean };
   /**
    * No longer read (0.3.2, design §5): the PM is the model in the conversation. The key stays valid so a
@@ -189,11 +195,9 @@ export function fallbackProblems(doc: Partial<BindingsV2>): string[] {
   return out;
 }
 
-/** Whether the per-version audit is mandatory (design §3-3): true unless the file says false. */
-export const auditRequired = (doc: BindingsV2): boolean => doc.audit?.required !== false;
-
 /**
- * The local override wins per key: mode, audit and each tool; a group wins only where it speaks (023 S-20).
+ * The local override wins per key: mode and each tool; a group wins only where it speaks (023 S-20). The
+ * profile is the team's: it decides which files are committed, so a personal file does not change it.
  * `{}` switches the team's group off. A group model (`vendor`/`model` or `models`) replaces the team's group
  * model, its fallback and its role entries; each personal role replaces that role; a personal fallback
  * replaces the group's. `default` is read from neither.
@@ -203,7 +207,6 @@ export function mergeLocal(team: BindingsV2, local: Partial<BindingsV2> | undefi
   const out: BindingsV2 = { ...team, schema: 'reins/bindings@2' };
   delete out.default;
   if (local.mode) out.mode = local.mode;
-  if (local.audit) out.audit = { ...team.audit, ...local.audit };
   if (local.tools) out.tools = { ...team.tools, ...local.tools };
   if (local.groups) {
     const groups = { ...team.groups };
@@ -271,7 +274,7 @@ const DROPPED_V1_KEYS = ['escalation', 'limits'] as const;
  */
 export function convertV1(v1: Record<string, unknown>): { doc: BindingsV2; notes: string[] } {
   const notes: string[] = [];
-  const doc: BindingsV2 = { schema: 'reins/bindings@2', mode: 'single', audit: { required: true } };
+  const doc: BindingsV2 = { schema: 'reins/bindings@2', mode: 'single' };
   const isObj = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
   const roles = isObj(v1['roles']) ? v1['roles'] : {};
@@ -403,12 +406,15 @@ export function writeBindings(
   writeFileSync(p, `${HEADER}${stringify({ ...doc, schema: 'reins/bindings@2' })}`);
 }
 
-/** A fresh file for install: single mode, the audit required, the detected tools. */
-export function defaultBindings(tools: { name: string; cli: string; use: boolean }[]): BindingsV2 {
+/** A fresh file for install: single mode, the light profile unless asked, the detected tools. */
+export function defaultBindings(
+  tools: { name: string; cli: string; use: boolean }[],
+  profile: 'light' | 'full' = 'light',
+): BindingsV2 {
   return {
     schema: 'reins/bindings@2',
     mode: 'single',
-    audit: { required: true },
+    profile,
     tools: Object.fromEntries(tools.map((t) => [t.name, { cli: t.cli, use: t.use }])),
   };
 }

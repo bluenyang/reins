@@ -35,8 +35,9 @@ allot 0.1.10에서 리뷰 → 재구현 → gate 루프가 하루 동안 커밋 
 | `release` | **사람** | 릴리스 문서(changelog, 노트)를 쓴다. 버튼은 사람이 누른다 |
 | `audit` | **사람** | 선택. 위험만 본다(R-6) |
 | `onboard` | 모델 | 설치·갱신 뒤 AGENTS.md 표시 처리 |
+| `retro` | **사람** | 선택. 버전이 끝난 뒤 하네스 개선과 knowledge 후보 |
 
-없어지는 스킬: `roadmap`(→ `intent`), `test`(→ plan의 검증과 `implement`), `merge`(→ 사람), `retro`(Q-1).
+없어지는 스킬: `roadmap`(→ `intent`), `test`(→ plan의 검증과 `implement`), `merge`(→ 사람). `retro`는 선택 스킬로 남는다(Q-1).
 
 ### R-2 AGENTS.md는 목차로
 관리 블록은 세 개만 둔다. 맨 앞의 **위임 표**(R-9), **사람이 하는 일**(R-3, 다섯 줄 안팎), **배치**. 흐름, 승인과 기록, 멈춤 블록은 없앤다. 이 내용 가운데 필요한 것은 해당 스킬로 옮긴다. `agents-md-guide.md`에는 Anthropic과 OpenAI의 권고를 반영해 "코드로 알 수 없는 것만"을 적는다.
@@ -76,7 +77,7 @@ allot 0.1.10에서 리뷰 → 재구현 → gate 루프가 하루 동안 커밋 
 - **full**: 스킬마다 `references/`에 단계별 상세 절차와 파일로 주고받는 형식을 더한다. 역할 파일과 `rs-*` 에이전트도 둔다. 스킬 본문은 두 판이 같고, 차이는 progressive disclosure로 더 읽을 것이 있느냐다.
 
 ### R-9 위임 표는 AGENTS.md 맨 앞 고정 블록
-위임 표를 AGENTS.md 첫 관리 블록으로 옮긴다. 다른 파일로 건너가는 첫 줄은 없앤다. 개인 덮어쓰기는 Q-2에서 정한다. 위임 표의 "how to call" 줄은 그대로 둔다.
+위임 표를 AGENTS.md 첫 관리 블록으로 옮긴다. 개인 표는 `.loctx/delegation.local.md`에 두고, 블록 첫 줄은 "있으면 그 표가 이긴다" 한 줄이다(Q-2). 위임 표의 "how to call" 줄은 그대로 둔다.
 
 ### R-10 intent는 로컬, 요지는 spec 머리
 - intent는 `.loctx/intent/<date>_<slug>.md`에 둔다. 여러 개가 쌓이고, 버리거나 고친다. 상태는 아이디어, 채택, 폐기 가운데 하나다.
@@ -96,7 +97,7 @@ allot 0.1.10에서 리뷰 → 재구현 → gate 루프가 하루 동안 커밋 
 - 사람 손이 필요한 정리(프로젝트 절에 남은 옛 흐름의 말, `ROADMAP.local.md`를 intent로 쪼갤지)는 `<!-- reins:reset pending -->` 표시와 할 일 목록으로 남기고 `onboard`가 처리한다.
 
 ### R-13 knowledge
-형식은 그대로 둔다. 역할별 정리는 0.4에 넣지 않는다(Q-1).
+형식은 그대로 둔다. 역할별 정리는 0.5로 미룬다(Q-1).
 
 ### R-14 문서
 설계서 3.0(ko, en), README(ko, en), CHANGELOG, `docs/ROADMAP.md`(ko, en)의 0.4. 설계서를 코드보다 먼저, 같은 커밋에서 바꾼다(AGENTS.md).
@@ -126,14 +127,14 @@ gates:
 
 **D-5 profile.** `profile`이 light면 `references/`를 복사하지 않고 `rs-*`를 만들지 않는다. `mode`(single, multi)와는 따로다. multi에서 light도 된다. 위임 표는 다른 벤더의 실행 줄로 충분하다.
 
-## 정해 주실 것
+## 사용자가 정한 것 (2026-11-30)
 
-- **Q-1 retro와 knowledge.** 제안: `retro`를 사람이 시작하는 선택 스킬로 남긴다. 버전이 끝나면 하네스 개선과 knowledge 후보를 낸다. 루프를 끝내는 의무 단계는 아니다. knowledge를 역할별로 정리하는 일은 0.5로 미룬다.
-- **Q-2 개인 위임 표.** AGENTS.md는 커밋되므로 개인 표를 넣을 수 없다. 제안: 팀 표는 AGENTS.md 맨 앞에 두고, 개인 표는 지금처럼 `.loctx/delegation.local.md`에 둔다. 블록 첫 줄에는 "있으면 그 표가 이긴다" 한 줄만 남긴다. 다른 길은 Claude Code가 자동으로 읽는 `CLAUDE.local.md`에 개인 표를 쓰는 것이지만, 다른 벤더에는 통하지 않는다.
-- **Q-3 빠른 길의 조건.** R-11처럼 에이전트가 판단하게 할지, 옛 easy 등급처럼 크기 상한(예: 3파일, 200줄)을 둘지 정해 주세요. 제안은 판단에 맡기되 완료 보고에 적게 하는 것이다.
+- **Q-1 retro와 knowledge** — "동의함": `retro`는 사람이 시작하는 선택 스킬로 남긴다(버전이 끝나면 하네스 개선과 knowledge 후보를 냄, 루프를 끝내는 의무 단계 아님). knowledge의 역할별 정리는 0.5.
+- **Q-2 개인 위임 표** — "동의": 팀 표는 AGENTS.md 맨 앞 블록, 개인 표는 `.loctx/delegation.local.md`, 블록 첫 줄에 "있으면 그 표가 이긴다" 한 줄.
+- **Q-3 빠른 길의 조건** — "판단에 맡기는 쪽으로": 크기 상한 없이 R-11의 조건으로 에이전트가 판단하고, 완료 보고에 "빠른 길"이라고 적는다.
 
 ## 범위 밖
 - 에이전트 훅(Claude Code hooks 등)으로 절차를 강제하는 일.
 - CI 생성.
-- knowledge 구조 개편(Q-1).
+- knowledge 구조 개편(0.5, Q-1).
 - git 저장소가 아닌 작업 폴더 지원.

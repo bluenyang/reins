@@ -104,23 +104,27 @@ State: **0.3.4 published** (2026-11-25, stable from the rc.2 commit; rc.1 2026-1
 - **Force push with lease, per person** (0.3.2 retro H2, first audit): the team settings no longer deny it; install, update and `config` ask each person and write the answer into `.claude/settings.local.json`. The merge skill keeps the default branch and tags out.
 - **Skill sentences from the 0.3.3 retro** (H-1, H-2, H-3, H-5, H-7, H-10). H-4 and H-6 wait for 0.4, which reshapes the audit's inputs.
 
-## 0.4 — agent hooks and the loop
+## 0.4 — less harness, a place for the human
 
-State: **planned**. Work starts after 0.3 is stabilised (maintainer, 2026-11-19). Why: [the design conversation of 2026-11-19](conversation/2026-11-19_agent-hooks.md) (Korean).
+State: **planned** (rewritten 2026-11-30; spec 025). The plan of 2026-11-19 (agent hooks, forced re-review of every fix) is dropped. The trigger was another project, where the review → re-implement → gate loop ran for more than six hours and used a large share of the token budget. Why: [the design conversation of 2026-11-30](conversation/2026-11-30_0.4-reset.md) (Korean).
 
-- **Checks in three layers.** Git hooks (husky, lefthook) keep the rules everyone follows, person or agent: secret detection, typecheck. Agent hooks keep the harness's procedure and fire only in agent sessions, so a person working alone is not made to follow the agents' approvals. CI is not generated: `install` and `update` look at it and propose, and an agent improves it when the user asks.
-- **Agent hooks per vendor.** Hooks go to the vendors that `bindings.yaml` gives work to, through one script that normalises each vendor's input before checking. reins merges them with the user's own hooks and updates only what it owns (`owned:`); the project's own checks stay the project's to change.
-- **No unreviewed head reaches a merge.** A fix after a review, a failed test, the first audit or an rc check is reviewed again (its diff only); the hooks check that the head is reviewed before a push and a merge, commits holding records only excepted (from a proposal by an agent in another project).
-- **The loop branches on the hooks.** Review and test pass, or go back: a simple fix (the spec unchanged) is redone and reviewed or tested again; anything larger changes the spec and is approved again. A failed test is investigated before it is fixed.
-- **Human commits in the audit.** Agent commits carry a trailer by default; a team that does not use trailers has the audit ask the user which commits were theirs. Which one applies is set at onboarding.
-- **The retro proposes with its reasons.** Knowledge is reviewed before AGENTS.md and proposed as "applying this because …, accept?"; an AGENTS.md change says what was found and why it is needed, in more detail. AGENTS.md is kept short and changed rarely; knowledge, history and the design conversations are used actively. Together, AGENTS.md and knowledge fit the general harness to the project.
-- **Knowledge by role.** An entry names the roles and stages that should read it, so each step reads its own.
-- Undecided: whether the first audit moves before the push (so nothing unapproved leaves the machine) with CI left to a pre-merge hook.
+- **Skills, not a flow.** No enforced order of steps; the model picks the skill that fits (`intent`, `spec`, `plan`, `implement`, `review`, `gates`). Release documents, the audit and the retro are skills only a person starts.
+- **Human checkpoints.** A person states the requirements, confirms the plan, checks the completion report, merges, and releases (rc included). In between the agent goes on without asking. Merge and release commands are denied to the agents.
+- **What intent, spec and plan are for.** An intent is a local note that organises an idea; many pile up and are dropped. A spec holds the requirements and the basic design, is committed, and starts with the why and the rejected alternatives. A plan holds the files, order, risks, verification and what the person should watch; it is not binding, and what changed is gathered in the completion report. A small fix needs neither spec nor plan.
+- **A review criterion.** The first review is required. Only an Important finding about correctness blocks the merge. A fix is reviewed again, its diff only and once, only when its resolution cannot be shown mechanically.
+- **Gates by area.** `gates.yaml` is split into areas, and only the gates of the areas a change touches run. A person designs the gates with the agent, which proposes removals and clean-ups before additions.
+- **The audit looks at risk only, and is optional.** The two mandatory audits and the procedure verdicts go.
+- **A person's commit is not contamination.** When its intent is clear it is accepted; when not, the agent asks first.
+- **AGENTS.md as a table of contents.** The delegation table becomes the fixed first block; what people do and the layout are the only other blocks.
+- **light and full.** Chosen at installation, changed with `config`; full adds detailed procedures and roles for small models.
+- **Moving with `update`.** What 0.4 no longer has is removed from 0.3 installs; clean-up that needs a person is left as an AGENTS.md marker for `onboard`.
+- Moved to 0.5: knowledge by role.
 
 ## 0.5 — rollout
 
 - Application to Team Croffle repositories, repository by repository with the owner's permission.
 - Migration of the remaining `.ai/` harnesses.
+- Knowledge by role: each entry names the roles and stages that read it, with rules for tidying what piles up (moved from 0.4).
 
 ## 1.0 — not scheduled
 

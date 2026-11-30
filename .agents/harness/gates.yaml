@@ -10,6 +10,10 @@ areas:
     - .agents/spec/**
     - .claude-plugin/**
     - CHANGELOG.md
+    - README.md
+    - docs/README.ko.md
+    - docs/ROADMAP.md
+    - docs/ROADMAP.ko.md
     - package.json
     - pnpm-lock.yaml
     - vitest.config.ts

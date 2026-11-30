@@ -11,9 +11,9 @@
 [![AGENTS.md](https://img.shields.io/badge/AGENTS.md-supported-555)](https://agents.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-555)](https://agentskills.io)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-D97757?logo=claude&logoColor=white)](https://code.claude.com)
-[![Codex](https://img.shields.io/badge/Codex-supported-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
-[![Gemini](https://img.shields.io/badge/Gemini%20%2F%20agy-supported-4285F4?logo=googlegemini&logoColor=white)](https://geminicli.com)
-[![Cursor](https://img.shields.io/badge/Cursor%20Agent-supported-000000?logo=cursor&logoColor=white)](https://cursor.com)
+[![Codex](https://img.shields.io/badge/Codex-delegation-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
+[![Antigravity](https://img.shields.io/badge/Antigravity%20(agy)-delegation-4285F4?logo=google&logoColor=white)](https://antigravity.google)
+[![Cursor](https://img.shields.io/badge/Cursor%20Agent-delegation-000000?logo=cursor&logoColor=white)](https://cursor.com)
 
 **Keep the setup of AI-assisted projects consistent: agents do the repeating, people make the final
 decisions.**
@@ -62,9 +62,10 @@ npx @bluenyang/reins install
   only what the code cannot tell: the delegation table, what people do, the layout and the project's own
   sections.
 - **A person at five points.** A person states the requirement, confirms the plan, checks the completion
-  report, merges and releases (rc included). In between the agent goes on without asking. Merging, publishing,
-  releasing and pushing to the default branch or a tag are denied to agents in `.claude/settings.json`, so an
-  agent goes as far as pushing its work branch and opening the pull request.
+  report, merges and releases (rc included). In between the agent goes on without asking. In Claude Code, merging,
+  publishing, releasing and pushing to the default branch or a tag are denied in `.claude/settings.json` (a
+  guard against mistakes, not an enforcement), so an agent goes as far as pushing its work branch and opening
+  the pull request.
 - **One review that knows when to stop.** The first review is always done and looks at correctness only.
   Only an Important finding blocks the merge, and a fix that can be proven (a passing test, the error gone)
   is not reviewed again.
@@ -100,7 +101,11 @@ says "fast lane" in the report.
 ## Using the skills
 
 After installation, talk to the agent as usual; it picks a skill when your words match its description.
-You can also name one: `/plan` in Claude Code, `$plan` or `/skills` in Codex.
+You can also name one, for example `/intent` in Claude Code.
+
+Claude Code gets the whole integration: the skills, the `rs-*` subagents and the deny rules. Codex,
+Antigravity and Cursor Agent are called through the delegation table's command lines; agents that read
+`AGENTS.md` and `.agents/skills/` use them too, but that has not been tried with each of them yet.
 
 | You say, for example | Skill | You get |
 |---|---|---|
@@ -110,7 +115,7 @@ You can also name one: `/plan` in Claude Code, `$plan` or `/skills` in Codex.
 | "go", "implement it" | `implement` | commits, a pull request, a completion report |
 | "review this" (also after every push) | `review` | one review; a re-review only when a fix cannot be proven |
 | "the checks are slow", "add a check" | `gates` | proposals for `gates.yaml` — removals first |
-| `/release`, `/audit`, `/retro` | `release`, `audit`, `retro` | release notes, a risk audit, a retrospective — only when you ask |
+| "write the release notes", `/release` in Claude Code (likewise `audit`, `retro`) | `release`, `audit`, `retro` | release notes, a risk audit, a retrospective — they run only when you name them |
 
 The first conversation after `install` or `update` starts with `onboard`, which reads the project, asks you,
 and writes or tidies the project sections of `AGENTS.md`.

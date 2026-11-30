@@ -252,6 +252,16 @@ export function resetNote(profile: 'light' | 'full'): string {
   ].join('\n');
 }
 
+/**
+ * Give a pending note the wording of this version: the marker stays pending, only the note line reins wrote
+ * under it changes (a note from 0.4.0-rc.1 told the agent to do the clean-up before anything else).
+ */
+export function refreshNote(text: string, note: string, kind: 'tidy' | 'reset'): string {
+  const lead = { tidy: 'AGENTS.md guide', reset: 'Reset to 0.4' }[kind];
+  const re = new RegExp(`<!-- reins:${kind} pending -->\\n> \\*\\*${lead}[^\\n]*`);
+  return re.test(text) ? text.replace(re, () => note) : text;
+}
+
 /** Put a note right after the first H1 (or at the top) unless one of that kind is still pending. */
 export function placeNote(
   text: string,

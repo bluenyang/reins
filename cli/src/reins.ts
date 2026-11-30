@@ -42,7 +42,7 @@ const program = new Command()
 program
   .command('install')
   .description(
-    'install the harness: settings, roles, stage skills, AGENTS.md blocks, hook proposals',
+    'install the harness: settings, skills, AGENTS.md blocks, deny rules, hook proposals',
   )
   .option('--mode <mode>', 'manual (ask) | auto (detect and apply defaults)', 'manual')
   .option(

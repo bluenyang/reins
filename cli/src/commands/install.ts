@@ -520,7 +520,7 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
   add('.loctx/README.md', LOCTX_README, 'local workspace layout and lifetimes');
   addIfMissing('.loctx/ROADMAP.local.md', ROADMAP_STUB, 'raw roadmap');
 
-  // stage skills: upstream-owned copies under the Agent Skills path
+  // skills: upstream-owned copies under the Agent Skills path (references/ in the full profile only)
   const skillsUp = packageSkills();
   if (existsSync(skillsUp))
     for (const name of readdirSync(skillsUp).toSorted()) {

@@ -74,7 +74,7 @@ const SLOT = '\u0000reins-blocks\u0000';
  * out; existing blocks are brought up to date; new ones are added; then every managed block stands together,
  * in the source's order (delegation first), where the first of them stood — or after the first H1 when there
  * was none. An overridden block is left alone where it is; a block whose heading the project already has
- * outside any block is skipped (migrate replaces it). Text outside the blocks is not changed, except for the
+ * outside any block is skipped (the project section stands in for it). Text outside the blocks is not changed, except for the
  * blank lines where a block was taken out.
  */
 export function applyBlocks(text: string, upstream: Block[]): BlockResult {
@@ -118,7 +118,7 @@ export function applyBlocks(text: string, upstream: Block[]): BlockResult {
     if (hasOwnSection(res.text, b)) {
       res.skipped.push({
         name: b.name,
-        why: `the project already has a "## ${headingOf(b)}" section — \`reins migrate\` replaces it`,
+        why: `the project already has a "## ${headingOf(b)}" section — it stands in for the block; remove it to have reins place the block`,
       });
       continue;
     }

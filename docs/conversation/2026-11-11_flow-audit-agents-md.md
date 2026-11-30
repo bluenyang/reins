@@ -158,6 +158,6 @@
 
 ## 참고
 
-- 0.3.1의 계획과 판정: [intent 021](../../.agents/intent/021_retro-knowledge-and-upkeep/intent.md), [감사 기록](../../.agents/audit/0.3.1.md).
+- 0.3.1의 계획과 판정: [intent 021](https://github.com/bluenyang/reins/blob/c1609ae97a6e8cb257738c87476cd191c3a3a1f2/.agents/intent/021_retro-knowledge-and-upkeep/intent.md), [감사 기록](https://github.com/bluenyang/reins/blob/c1609ae97a6e8cb257738c87476cd191c3a3a1f2/.agents/audit/0.3.1.md).
 - 지금의 규칙: [설계서](../design.ko.md) §3(흐름, 멈춤, 감사), §5(AGENTS.md).
 - 버전 계획: [로드맵](../ROADMAP.ko.md).

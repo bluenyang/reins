@@ -103,10 +103,10 @@ says "fast lane" in the report.
 After installation, talk to the agent as usual; it picks a skill when your words match its description.
 You can also name one, for example `/intent` in Claude Code.
 
-Claude Code, Codex, Antigravity (`agy`) and Cursor Agent all read `AGENTS.md` and the skills in
-`.agents/skills/` (checked with each on 2026-11-30), so any of them can be the main agent, and each can be
-given a role through its command line in the delegation table. Claude Code also gets the `rs-*` subagents
-and the deny rules in `.claude/settings.json`; with the others, merging and releasing are held back only by
+Codex, Antigravity (`agy`) and Cursor Agent list the skills in `.agents/skills/` as their own, as Claude
+Code does (checked with each on 2026-11-30), and each can be given a role through its command line in the
+delegation table. What reins writes for Claude Code alone are the deny rules in `.claude/settings.json` and,
+in the full profile, the `rs-*` subagents; with the others, merging and releasing are held back only by
 the text of `AGENTS.md` and the skills.
 
 | You say, for example | Skill | You get |

@@ -27,6 +27,7 @@ import {
   RECONCILE_PENDING,
   onboardingNote,
   placeNote,
+  refreshNote,
   renderBlocks,
   tidyNote,
 } from '../lib/agents-md.js';
@@ -651,6 +652,10 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
       'AGENTS.md has a note about the AGENTS.md guide — the PM sorts the project sections with the user in the next conversation',
     );
   }
+  // a pending tidy or reset note gets this version's wording (the marker stays pending)
+  if (agents.includes('<!-- reins:tidy pending -->'))
+    agents = refreshNote(agents, tidyNote(), 'tidy');
+  if (o.resetNote) agents = refreshNote(agents, o.resetNote, 'reset');
   // an update from 0.3 leaves the reset to-do once, whatever else is pending: onboard handles each marker
   if (o.resetNote && !agents.includes('<!-- reins:reset')) {
     agents = placeNote(agents, o.resetNote, 'reset');

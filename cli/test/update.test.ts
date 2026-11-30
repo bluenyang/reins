@@ -827,6 +827,33 @@ describe('reins update', () => {
       expect(existsSync(join(d, '.agents/skills/roadmap/SKILL.md'))).toBe(true);
     });
 
+    it('a pending reset or tidy note written by an earlier version gets the current wording (review of the rc.1 fix)', async () => {
+      const d = await old03('0.3.4', 'single');
+      await runWith(d);
+      const a = join(d, 'AGENTS.md');
+      // what 0.4.0-rc.1 wrote: the note that made an agent refuse the person's request
+      const old = readFileSync(a, 'utf8')
+        .replace(
+          /> \*\*Reset to 0\.4 — [^\n]*/,
+          '> **Reset to 0.4 — do this first in the next conversation.** reins moved this repository (rc.1 text).',
+        )
+        .replace(
+          /^(# [^\n]*\n)/m,
+          '$1\n<!-- reins:tidy pending -->\n> **AGENTS.md guide — do this first in the next conversation.** (old text)\n',
+        );
+      writeFileSync(a, old);
+      await runWith(d);
+      const after = readFileSync(a, 'utf8');
+      expect(after).not.toContain('do this first');
+      expect(after.split('<!-- reins:reset pending -->').length - 1).toBe(1);
+      expect(after.split('<!-- reins:tidy pending -->').length - 1).toBe(1);
+      expect(after).toContain(resetNote('light'));
+      expect(after).toContain(tidyNote());
+      // a second run changes nothing
+      await runWith(d);
+      expect(readFileSync(a, 'utf8')).toBe(after);
+    });
+
     it('on a terminal, a hand-edited old skill is deleted only on yes', async () => {
       for (const answer of [false, true]) {
         const d = await old03('0.3.4', 'single');

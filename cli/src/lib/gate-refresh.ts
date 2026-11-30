@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { REASON, type Candidate } from './detect.js';
+import { areaOf, REASON, type Areas, type Candidate } from './detect.js';
 import { forwards, workspacePackages } from './detect-workspaces.js';
 
 /** A gate as `gates.yaml` holds it. A gate without `from` was written by hand. */
@@ -9,6 +9,10 @@ export interface FileGate {
   cmd: string;
   from?: string;
   optional?: boolean;
+  /** the areas it runs for (spec 025 D-2); none: always */
+  areas?: string[];
+  /** the stages it runs at; none: every stage */
+  on?: string[];
 }
 
 /**
@@ -32,6 +36,10 @@ export interface StatusRow {
   /** the command the discovery finds now (`applied, another command`) */
   found?: { cmd: string; from: string };
   optional?: boolean;
+  /** a gate's areas, or the area a candidate would get (spec 025 R-5); none: always */
+  areas?: string[];
+  /** why the row is a candidate for removal (spec 025 R-5): the source is gone, or something else runs it */
+  removal?: string;
   reasons: string[];
 }
 
@@ -79,7 +87,12 @@ const pieceWords = (cmd: string) => cmd.trim().split(/\s+/);
  * the source; then the same source. A gate's own command may run candidates through the workspace
  * (`pnpm -r test`): those read `not applied, already runs`. Excluded candidates are not listed.
  */
-export function gateStatus(root: string, file: FileGate[], candidates: Candidate[]): StatusRow[] {
+export function gateStatus(
+  root: string,
+  file: FileGate[],
+  candidates: Candidate[],
+  areas: Areas = {},
+): StatusRow[] {
   let left = candidates.filter((c) => c.status !== 'excluded');
   const take = (match: (c: Candidate) => boolean) => {
     const c = left.find(match);
@@ -107,13 +120,25 @@ export function gateStatus(root: string, file: FileGate[], candidates: Candidate
   pass((g, c) => same(g, c) && c.script === scriptOf(g.cmd), true);
   pass(same, true);
   pass((g, c) => c.name === g.name, true);
+  const firstOf = new Map<string, string>();
   for (const g of file) {
     const c = pair.get(g);
+    // removal candidates (spec 025 R-5): a command an earlier gate runs already, a candidate another
+    // script or gate runs, a source that is gone
+    const twin = firstOf.get(g.cmd);
+    if (!twin) firstOf.set(g.cmd, g.name);
+    const removal = twin
+      ? `the same command as ${twin}`
+      : c?.status === 'covered'
+        ? 'something else runs it already'
+        : undefined;
     const base = {
       name: g.name,
       cmd: g.cmd,
       ...(g.from ? { from: g.from } : {}),
       ...(g.optional ? { optional: true } : {}),
+      ...(g.areas?.length ? { areas: g.areas } : {}),
+      ...(removal ? { removal } : {}),
       reasons: c ? c.reasons.filter((r) => !r.startsWith('unclear')) : [],
     };
     if (!g.from) rows.push({ ...base, state: 'applied, written by hand' });
@@ -124,7 +149,11 @@ export function gateStatus(root: string, file: FileGate[], candidates: Candidate
         found: { cmd: c.cmd, from: c.from },
       });
     else if (!c && !sourceThere(root, g.from))
-      rows.push({ ...base, state: 'applied, source not found' });
+      rows.push({
+        ...base,
+        removal: base.removal ?? 'its source is not found',
+        state: 'applied, source not found',
+      });
     else rows.push({ ...base, state: 'applied' });
   }
   // a gate that runs workspace packages already runs their candidates
@@ -148,12 +177,14 @@ export function gateStatus(root: string, file: FileGate[], candidates: Candidate
     for (let i = 2; taken.has(name); i++) name = `${c.name}-${i}`;
     taken.add(name);
     const extra = by.get(c) ?? [];
+    const area = areaOf(areas, c.dir);
     rows.push({
       state: c.status === 'covered' || extra.length ? 'not applied, already runs' : 'not applied',
       name,
       cmd: c.cmd,
       from: c.from,
       ...(c.optional ? { optional: true } : {}),
+      ...(area ? { areas: [area] } : {}),
       reasons: [...c.reasons, ...extra.filter((r) => !c.reasons.includes(r))],
     });
   }
@@ -170,5 +201,20 @@ export function actionsOf(row: StatusRow): GateAction[] {
 export function formatGateRow(r: StatusRow): string {
   const cmd = r.found ? `${r.cmd} → ${r.found.cmd}` : r.cmd;
   const why = r.reasons.length ? ` — ${r.reasons.join('; ')}` : '';
-  return `${r.state.padEnd(27)} ${r.name}  ${cmd}${r.from ? `   (${r.from})` : ''}${r.optional ? '  optional' : ''}${why}`;
+  const areas = `  [${r.areas?.length ? `areas: ${r.areas.join(', ')}` : 'always'}]`;
+  const removal = r.removal ? `  remove? ${r.removal}` : '';
+  return `${r.state.padEnd(27)} ${r.name}  ${cmd}${r.from ? `   (${r.from})` : ''}${r.optional ? '  optional' : ''}${areas}${removal}${why}`;
+}
+
+/** The report's lines (spec 025 R-5): a heading for the removal candidates, then every other row. */
+export function reportLines(rows: StatusRow[]): string[] {
+  const out: string[] = [];
+  const remove = rows.filter((r) => r.removal);
+  if (remove.length)
+    out.push('removal candidates (look at these first):', ...remove.map(formatGateRow), '');
+  out.push(
+    remove.length ? 'gates and candidates:' : 'gates and candidates (no removal candidate):',
+    ...rows.filter((r) => !r.removal).map(formatGateRow),
+  );
+  return out;
 }

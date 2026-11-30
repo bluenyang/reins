@@ -167,6 +167,38 @@ describe('reins config gates --refresh from the command line (021 V-10)', () => 
     };
     expect(json.rows).toEqual([expect.objectContaining({ state: 'applied', name: 'check' })]);
   });
+
+  it('sets areas and stages without a screen, and refuses an unknown area with exit 1 (spec 025 R-5)', () => {
+    const d = repo();
+    reins(d, 'install', '--mode', 'auto');
+    const gates = () => readFileSync(join(d, '.agents/harness/gates.yaml'), 'utf8');
+    const out = reins(
+      d,
+      'config',
+      'gates',
+      '--define-area',
+      'cli=cli/**,package.json',
+      '--area',
+      'check=cli',
+      '--on',
+      'check=pre-push',
+    );
+    expect(out).toContain('set areas of check: cli');
+    expect(out).toContain('set on of check: pre-push');
+    expect(gates()).toContain('schema: reins/gates@2');
+    expect(gates()).toMatch(/\n {2}cli:\n {4}- cli\/\*\*\n {4}- package\.json\n/);
+    const before = gates();
+    const bad = spawnSync(process.execPath, [CLI, 'config', 'gates', '--area', 'check=web'], {
+      cwd: d,
+      encoding: 'utf8',
+    });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain('no area web');
+    expect(gates()).toBe(before);
+    expect(reins(d, 'config', 'gates', '--refresh')).toMatch(
+      /check  npm run check .*\[areas: cli\]/,
+    );
+  });
 });
 
 describe('the installed harness works without reins and without a network (019 V-2)', () => {

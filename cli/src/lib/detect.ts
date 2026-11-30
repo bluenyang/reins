@@ -82,6 +82,8 @@ export interface Gate {
   cmd: string;
   from: string;
   optional?: boolean;
+  /** the areas it runs for (spec 025 R-5); none: it always runs */
+  areas?: string[];
 }
 
 /** A gate found below the root, in CI or not chosen by default: named `<dir-slug>-<script>`, run from the repo root. */
@@ -89,6 +91,8 @@ export interface SubdirGate {
   name: string;
   cmd: string;
   from: string;
+  /** the area of the directory it was found in (spec 025 R-5) */
+  areas?: string[];
 }
 
 /**
@@ -118,7 +122,12 @@ export interface GateProposal {
   proposals: SubdirGate[];
   /** every candidate, with its status and reasons (024 S-9) */
   candidates: Candidate[];
+  /** the area candidates (spec 025 R-5): name → globs, in the order gates.yaml lists them */
+  areas: Areas;
 }
+
+/** The areas of `gates.yaml` (spec 025 D-2): name → path globs from the root. */
+export type Areas = Record<string, string[]>;
 
 const MUTATING = /--fix\b|--write\b|\bfmt\b(?!:check)|(^|\s)format(\s|$)/;
 
@@ -634,12 +643,90 @@ const pickRank = (c: Candidate) => {
   return i < 0 ? PICK_ORDER.length : i;
 };
 
+/** Top-level directories that are never an area of their own: output, dependencies, tool state. */
+const NOT_AREAS = new Set([...SKIP_DIRS, 'coverage', 'out', 'target', 'tmp', 'docs']);
+
+/** An area name the gate script reads as a key: letters, digits, `_`, `.`, `-`. */
+const areaName = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'area';
+
+/** Add an area for `dir` named `first`; a name taken already gets the directory's whole path, then -2, -3 … */
+function addArea(out: Areas, dir: string, first: string, globs: string[]): string {
+  const whole = areaName(dir.replace(/\//g, '-'));
+  let name = areaName(first);
+  if (name in out) name = whole;
+  for (let i = 2; name in out; i++) name = `${whole}-${i}`;
+  out[name] = globs;
+  return name;
+}
+
+/**
+ * The area candidates of the repository (spec 025 R-5): one per workspace package (`<dir>/**`), one per
+ * top-level directory that holds no package (`<dir>/**`), and `docs` (`docs/**` and the root `*.md`) when
+ * there is either. A name taken already gets the directory's whole path, then -2, -3 …
+ */
+export function areaCandidates(root: string): Areas {
+  const out: Areas = {};
+  const add = (dir: string, first: string, globs: string[]) => addArea(out, dir, first, globs);
+  const pkgs = workspacePackages(root).filter((p) => SAFE_DIR.test(p.dir));
+  for (const p of pkgs) add(p.dir, p.dir.split('/').at(-1)!, [`${p.dir}/**`]);
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .toSorted();
+  } catch {
+    // no directory to read: no area
+  }
+  for (const d of entries) {
+    if (d.startsWith('.') || NOT_AREAS.has(d) || !SAFE_DIR.test(d)) continue;
+    if (pkgs.some((p) => p.dir === d || p.dir.startsWith(`${d}/`))) continue;
+    add(d, d, [`${d}/**`]);
+  }
+  let md = false;
+  try {
+    md = readdirSync(root).some((f) => f.endsWith('.md'));
+  } catch {
+    // none
+  }
+  const docs = [...(entries.includes('docs') ? ['docs/**'] : []), ...(md ? ['*.md'] : [])];
+  if (docs.length) add('docs', 'docs', docs);
+  return out;
+}
+
+/**
+ * The area of a directory a gate was found in (spec 025 R-5): the area of the deepest `<dir>/**` that holds
+ * it. The root, and a directory no area holds, have none: such a gate always runs.
+ */
+export function areaOf(areas: Areas, dir: string): string | undefined {
+  let best: { name: string; len: number } | undefined;
+  for (const [name, globs] of Object.entries(areas))
+    for (const g of globs) {
+      const base = /^(.+)\/\*\*$/.exec(g)?.[1];
+      if (base && (dir === base || dir.startsWith(`${base}/`)) && (!best || base.length > best.len))
+        best = { name, len: base.length };
+    }
+  return best?.name;
+}
+
 /**
  * The discovery of installation (design §5, 024 S-10): the candidates chosen by default become `gates`,
- * the excluded ones are listed, and the ones only offered are `proposals`.
+ * the excluded ones are listed, and the ones only offered are `proposals`. Each gate and proposal carries
+ * the area of where it was found (spec 025 R-5); a root gate carries none and always runs.
  */
 export function discoverGates(root: string): GateProposal {
   const candidates = detectCandidates(root);
+  const areas = areaCandidates(root);
+  // a directory a gate is found in that no area holds (a project of its own, outside the workspace) gets
+  // an area of its own, the shallow ones first so a directory below one is held by it
+  for (const c of candidates
+    .filter((x) => x.dir && SAFE_DIR.test(x.dir) && (x.status === 'pick' || x.status === 'offer'))
+    .toSorted((a, b) => a.dir.split('/').length - b.dir.split('/').length))
+    if (!areaOf(areas, c.dir)) addArea(areas, c.dir, c.dir.split('/').at(-1)!, [`${c.dir}/**`]);
+  const area = (c: Candidate) => {
+    const a = areaOf(areas, c.dir);
+    return a ? { areas: [a] } : {};
+  };
   return {
     gates: candidates
       .filter((c) => c.status === 'pick')
@@ -649,14 +736,16 @@ export function discoverGates(root: string): GateProposal {
         cmd: c.cmd,
         from: c.from,
         ...(c.optional ? { optional: true } : {}),
+        ...area(c),
       })),
     excluded: candidates
       .filter((c) => c.status === 'excluded')
       .map((c) => ({ name: c.script, cmd: c.cmd, why: c.reasons[0] ?? '' })),
     proposals: candidates
       .filter((c) => c.status === 'offer')
-      .map((c) => ({ name: c.name, cmd: c.cmd, from: c.from })),
+      .map((c) => ({ name: c.name, cmd: c.cmd, from: c.from, ...area(c) })),
     candidates,
+    areas,
   };
 }
 

@@ -10,6 +10,7 @@ import {
   generation,
   stacks,
   vendors,
+  type Areas,
   type Generation,
   type Vendor,
 } from '../lib/detect.js';
@@ -128,16 +129,27 @@ export function hookTool(root: string): 'husky' | 'lefthook' | 'pre-commit' | nu
   return null;
 }
 
+/**
+ * `gates.yaml` as install writes it (design §5, spec 025 D-2): schema 2, the areas, then each gate with the
+ * area of where it was found (none: it always runs), in order. Block style only: the gate script reads no other.
+ */
 export function buildGates(
   root: string,
-  gates: { name: string; cmd: string; from: string; optional?: boolean }[],
+  gates: { name: string; cmd: string; from: string; optional?: boolean; areas?: string[] }[],
+  areas: Areas = {},
 ): string {
   const doc = {
-    schema: 'reins/gates@1',
+    schema: 'reins/gates@2',
+    ...(Object.keys(areas).length ? { areas } : {}),
     gates: Object.fromEntries(
       gates.map((g) => [
         g.name,
-        { cmd: g.cmd, from: g.from, ...(g.optional ? { optional: true } : {}) },
+        {
+          cmd: g.cmd,
+          from: g.from,
+          ...(g.optional ? { optional: true } : {}),
+          ...(g.areas?.length ? { areas: g.areas } : {}),
+        },
       ]),
     ),
     order: gates.map((g) => g.name),
@@ -145,7 +157,7 @@ export function buildGates(
     evidence: 'raw',
   };
   void root;
-  return `# discovered by reins install — the loop reads only this file (design §5)\n${stringify(doc, { lineWidth: 0 })}`;
+  return `# discovered by reins install — the gate script reads only this file (design §5); a gate without areas always runs\n${stringify(doc, { lineWidth: 0 })}`;
 }
 
 /** The stub install leaves; migrate may replace it with the project's real raw roadmap. */
@@ -418,11 +430,13 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     // what another script or gate already runs is shown, never chosen (024 S-9, S-10)
     for (const c of proposal.candidates.filter((x) => x.status === 'covered'))
       notes.push(`not a gate of its own: ${c.name} — ${c.reasons.join('; ')}`);
-    add(
-      '.agents/harness/gates.yaml',
-      buildGates(root, [...(gateAns ? proposal.gates : []), ...chosen]),
-      'declared gates',
-    );
+    const written = [...(gateAns ? proposal.gates : []), ...chosen];
+    add('.agents/harness/gates.yaml', buildGates(root, written, proposal.areas), 'declared gates');
+    const areaNames = Object.keys(proposal.areas);
+    if (areaNames.length)
+      notes.push(
+        `gate areas: ${areaNames.join(', ')} — a gate without areas always runs; set them with \`reins config gates --area <gate>=<area,…>\` or the gates skill`,
+      );
   }
 
   // 3. settings: a new bindings file in single mode (an old one is converted by update)

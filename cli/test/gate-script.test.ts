@@ -14,7 +14,16 @@ import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { buildGates } from '../src/commands/install.js';
-import { GATE_LOGS, GATE_SCRIPT, renderGateScript, requiredGates } from '../src/lib/gate-script.js';
+import {
+  areaRegExp,
+  GATE_AWK,
+  GATE_LOGS,
+  GATE_SCRIPT,
+  gatePlan,
+  renderGateScript,
+  requiredGates,
+} from '../src/lib/gate-script.js';
+import { validateSkillFile } from '../src/lib/skills.js';
 
 /**
  * Spec 021 V-4: the gate script, run for real in temporary repositories — as a git hook and by hand.
@@ -80,6 +89,7 @@ const log = (d: string, t: string) => readFileSync(join(d, GATE_LOGS, `${t}.log`
 const headers = (text: string) => text.split('\n').filter((l) => l.startsWith('== '));
 const run = (d: string, stage: string) =>
   spawnSync('sh', [GATE_SCRIPT, stage], { cwd: d, encoding: 'utf8' });
+const read = (d: string, p: string) => readFileSync(join(d, p), 'utf8');
 
 describe('the gate script keeps the output of the project gates (021 S-9, S-10)', () => {
   it('(a) a passing commit leaves a log named after its tree, with the output and exit 0', () => {
@@ -408,5 +418,454 @@ describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () =
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain('itsfine');
     expect(r.stdout).toContain('single');
+  });
+});
+
+/** Spec 025 R-5, D-1, D-2 (plan 1): gates by area and stage; the list of gates that ran is asserted. */
+describe('gates by area (spec 025 D-1, D-2)', () => {
+  const say = (w: string) => `node -e "console.log('ran ${w}')"`;
+  /** gates.yaml 2: an always gate, one per area, one only at pre-push, one optional. */
+  const V2 = [
+    'schema: reins/gates@2',
+    'areas:',
+    '  cli:',
+    '    - cli/**',
+    '    - package.json',
+    '  docs:',
+    '    - docs/**',
+    '    - "*.md"',
+    '  notes:',
+    "    - 'my notes/**'",
+    'gates:',
+    '  always:',
+    `    cmd: ${say('always')}`,
+    '  lint:',
+    `    cmd: ${say('lint')}`,
+    '    areas:',
+    '      - cli',
+    '  docs:',
+    `    cmd: ${say('docs')}`,
+    '    areas:',
+    '    - docs',
+    '    - notes',
+    '  build:',
+    `    cmd: ${say('build')}`,
+    '    areas:',
+    '      - cli',
+    '    on:',
+    '      - pre-push',
+    '  slow:',
+    `    cmd: ${say('slow')}`,
+    '    optional: true',
+    'order:',
+    '  - always',
+    '  - lint',
+    '  - docs',
+    '  - build',
+    '  - slow',
+    '',
+  ].join('\n');
+  const GATES = '.agents/harness/gates.yaml';
+  /** A repository with V2 (or `text`), files in each area and outside them, the hooks, one commit. */
+  const repo2 = (text = V2) => {
+    const d = repo([], text);
+    mkdirSync(join(d, 'cli'));
+    mkdirSync(join(d, 'docs'));
+    writeFileSync(join(d, 'cli/a.ts'), 'a\n');
+    writeFileSync(join(d, 'docs/a.md'), 'a\n');
+    writeFileSync(join(d, 'README.md'), 'r\n');
+    git(d, 'add', '-A');
+    git(d, 'commit', '-q', '--no-verify', '-m', 'files');
+    return d;
+  };
+  /** The last run in the log of `t`: the gates that ran, the gates skipped with why, the changed line. */
+  const lastRun = (d: string, t = tree(d)) => {
+    const text = log(d, t);
+    const lines = text.slice(text.lastIndexOf('\n== ') + 1).split('\n');
+    return {
+      ran: lines.filter((l) => l.startsWith('run ')).map((l) => l.slice(4, l.indexOf(':'))),
+      skipped: Object.fromEntries(
+        lines
+          .filter((l) => l.startsWith('skip '))
+          .map((l) => [l.slice(5, l.indexOf(':')), l.slice(l.indexOf(':') + 2)]),
+      ),
+      changed: lines.find((l) => l.startsWith('changed: ')) ?? '',
+      out: lines.filter((l) => l.startsWith('ran ')),
+      text: lines.join('\n'),
+    };
+  };
+  const commitFiles = (d: string, files: Record<string, string>) => {
+    for (const [f, body] of Object.entries(files)) {
+      mkdirSync(join(d, f, '..'), { recursive: true });
+      writeFileSync(join(d, f), body);
+    }
+    git(d, 'add', '-A');
+    const c = commit(d, '-m', Object.keys(files).join(' '));
+    expect(c.status, c.stderr).toBe(0);
+    return lastRun(d);
+  };
+
+  it('pre-commit: a docs-only commit runs the always gate and docs; lint is skipped with why', () => {
+    const d = repo2();
+    const r = commitFiles(d, { 'docs/a.md': 'b\n' });
+    expect(r.ran).toEqual(['always', 'docs']);
+    expect(r.out).toEqual(['ran always', 'ran docs']);
+    expect(r.skipped).toEqual({
+      lint: 'no change in cli',
+      build: 'not on pre-commit',
+      slow: 'optional',
+    });
+    expect(r.changed).toBe('changed: 1 file, areas touched: docs');
+    expect(r.text).toContain('run docs: changed in docs');
+    expect(r.text).toContain('run always: always');
+  });
+
+  it('pre-commit: a cli commit runs lint; a root *.md is docs, a nested one only through docs/**', () => {
+    const d = repo2();
+    expect(commitFiles(d, { 'cli/a.ts': 'b\n' }).ran).toEqual(['always', 'lint']);
+    expect(commitFiles(d, { 'package.json': '{}\n' }).ran).toEqual(['always', 'lint']);
+    expect(commitFiles(d, { 'README.md': 'x\n' }).ran).toEqual(['always', 'docs']);
+    // `*` does not cross a directory: cli/README.md is in cli, not in docs
+    const nested = commitFiles(d, { 'cli/README.md': 'x\n' });
+    expect(nested.ran).toEqual(['always', 'lint']);
+    expect(nested.changed).toBe('changed: 1 file, areas touched: cli');
+    // both areas at once
+    expect(commitFiles(d, { 'cli/b.ts': 'x\n', 'docs/b.md': 'x\n' }).ran).toEqual([
+      'always',
+      'lint',
+      'docs',
+    ]);
+  });
+
+  it('a file in no area runs the always gates only; so does an empty commit', () => {
+    const d = repo2();
+    const r = commitFiles(d, { 'a.txt': 'changed\n' });
+    expect(r.ran).toEqual(['always']);
+    expect(r.changed).toBe('changed: 1 file, areas touched: none');
+    const e = commit(d, '--allow-empty', '-m', 'empty');
+    expect(e.status, e.stderr).toBe(0);
+    const empty = lastRun(d);
+    expect(empty.ran).toEqual(['always']);
+    expect(empty.changed).toBe('changed: 0 files, areas touched: none');
+    expect(empty.skipped['docs']).toBe('no change in docs, notes');
+  });
+
+  it('file names with spaces match; a name with a newline makes the files unknown, so every area counts', () => {
+    const d = repo2();
+    const spaced = commitFiles(d, { 'my notes/to do.txt': 'x\n' });
+    expect(spaced.ran).toEqual(['always', 'docs']);
+    expect(spaced.text).toContain('run docs: changed in notes');
+    expect(commitFiles(d, { 'docs/two words.md': 'x\n' }).ran).toEqual(['always', 'docs']);
+    if (process.platform !== 'win32') {
+      const nl = commitFiles(d, { 'odd\nname.txt': 'x\n' });
+      expect(nl.ran).toEqual(['always', 'lint', 'docs']);
+      expect(nl.changed).toBe('changed: not known (a file name with a newline), every area counts');
+      expect(nl.text).toContain('run lint: the changed files are not known');
+      // on still holds at a hook stage
+      expect(nl.skipped['build']).toBe('not on pre-commit');
+    }
+  });
+
+  it('a commit that changes gates.yaml or the script runs every area', () => {
+    const d = repo2();
+    const r = commitFiles(d, { '.agents/harness/gates.yaml': V2 + '# narrowed\n' });
+    expect(r.ran).toEqual(['always', 'lint', 'docs']);
+    expect(r.changed).toBe('changed: not known (the gates themselves changed), every area counts');
+  });
+
+  it('a schema 1 gates.yaml runs every required gate at every stage, as before', () => {
+    const d = repo([say('one'), say('two')]);
+    writeFileSync(join(d, 'docs.md'), 'x\n');
+    git(d, 'add', '-A');
+    expect(commit(d, '-m', 'docs').status).toBe(0);
+    expect(lastRun(d).ran).toEqual(['g1', 'g2']);
+    expect(lastRun(d).out).toEqual(['ran one', 'ran two']);
+    expect(commit(d, '--allow-empty', '-m', 'empty').status).toBe(0);
+    expect(lastRun(d).ran).toEqual(['g1', 'g2']);
+    for (const stage of ['pre-push', 'manual', 'ci']) {
+      expect(run(d, stage).status).toBe(0);
+      expect(lastRun(d).ran).toEqual(['g1', 'g2']);
+    }
+  });
+
+  it('any other stage runs every required gate, whatever the areas and on', () => {
+    const d = repo2();
+    for (const stage of ['manual', 'ci', 'audit', 'nightly']) {
+      expect(run(d, stage).status).toBe(0);
+      const r = lastRun(d);
+      expect(r.ran).toEqual(['always', 'lint', 'docs', 'build']);
+      expect(r.skipped).toEqual({ slow: 'optional' });
+      expect(r.changed).toBe(`changed: not looked at, stage ${stage} runs every gate`);
+    }
+  });
+
+  /** Push lines as git writes them to the pre-push hook. */
+  const ZERO = '0'.repeat(40);
+  const push = (d: string, lines: string[]) =>
+    spawnSync('sh', [GATE_SCRIPT, 'pre-push'], {
+      cwd: d,
+      input: lines.map((l) => `${l}\n`).join(''),
+      encoding: 'utf8',
+    });
+
+  it('pre-push: the files between the remote and the local commit; a deletion pushes none', () => {
+    const d = repo2();
+    const before = git(d, 'rev-parse', 'HEAD');
+    writeFileSync(join(d, 'docs/a.md'), 'pushed\n');
+    git(d, 'commit', '-q', '--no-verify', '-am', 'docs');
+    const head = git(d, 'rev-parse', 'HEAD');
+    expect(push(d, [`refs/heads/work ${head} refs/heads/work ${before}`]).status).toBe(0);
+    let r = lastRun(d);
+    expect(r.ran).toEqual(['always', 'docs']);
+    expect(r.skipped['build']).toBe('no change in cli');
+    expect(r.skipped['lint']).toBe('no change in cli');
+    // two refs: the files of both
+    writeFileSync(join(d, 'cli/a.ts'), 'pushed\n');
+    git(d, 'commit', '-q', '--no-verify', '-am', 'cli');
+    const cli = git(d, 'rev-parse', 'HEAD');
+    expect(
+      push(d, [
+        `refs/heads/work ${head} refs/heads/work ${before}`,
+        `refs/heads/other ${cli} refs/heads/other ${head}`,
+      ]).status,
+    ).toBe(0);
+    expect(lastRun(d).ran).toEqual(['always', 'lint', 'docs', 'build']);
+    // a deletion only: nothing changed, the always gate runs
+    expect(push(d, [`(delete) ${ZERO} refs/heads/gone ${before}`]).status).toBe(0);
+    r = lastRun(d);
+    expect(r.ran).toEqual(['always']);
+    expect(r.changed).toBe('changed: 0 files, areas touched: none');
+  });
+
+  it('pre-push: no refs, a remote commit not here or a line git does not write make every area count', () => {
+    const d = repo2();
+    const head = git(d, 'rev-parse', 'HEAD');
+    for (const [lines, why] of [
+      [[], 'no refs on stdin'],
+      [
+        [`refs/heads/x ${head} refs/heads/x ${'1'.repeat(40)}`],
+        'cannot compare refs/heads/x with refs/heads/x',
+      ],
+      [[`refs/heads/x ${head}`], 'a ref line git does not write'],
+    ] as const) {
+      expect(push(d, [...lines]).status).toBe(0);
+      const r = lastRun(d);
+      expect(r.changed).toBe(`changed: not known (${why}), every area counts`);
+      expect(r.ran).toEqual(['always', 'lint', 'docs', 'build']);
+    }
+  });
+
+  it('pre-push of a new branch: from its merge base with the default branch; the gates get the hook stdin', () => {
+    const d = repo2();
+    const base = git(d, 'rev-parse', '--abbrev-ref', 'HEAD');
+    const remote = mkdtempSync(join(tmpdir(), 'reins-remote-'));
+    git(remote, 'init', '-q', '--bare');
+    git(d, 'remote', 'add', 'origin', remote);
+    // the default branch itself, pushed first: its own commit is no base, so every area counts
+    const first = spawnSync('git', ['push', '-q', 'origin', base], { cwd: d, encoding: 'utf8' });
+    expect(first.status, first.stderr).toBe(0);
+    expect(lastRun(d).changed).toMatch(/^changed: not known \(no merge base for the new branch /);
+    expect(lastRun(d).ran).toEqual(['always', 'lint', 'docs', 'build']);
+    // a branch with a cli commit: only the cli gates and the always gate
+    git(d, 'checkout', '-q', '-b', 'feature');
+    writeFileSync(join(d, 'cli/a.ts'), 'feature\n');
+    git(d, 'commit', '-q', '--no-verify', '-am', 'cli');
+    // a gate that reads the hook stdin, as before
+    const text = read(d, GATES).replace(
+      `    cmd: ${say('build')}`,
+      `    cmd: node -e "process.stdin.pipe(process.stdout)"`,
+    );
+    writeFileSync(join(d, GATES), text);
+    git(d, 'commit', '-q', '--no-verify', '-am', 'stdin gate');
+    const p = spawnSync('git', ['push', '-q', 'origin', 'feature'], { cwd: d, encoding: 'utf8' });
+    expect(p.status, p.stderr).toBe(0);
+    const r = lastRun(d);
+    // the branch also changed gates.yaml (the stdin gate), so every area counts
+    expect(r.changed).toBe('changed: not known (the gates themselves changed), every area counts');
+    expect(r.ran).toEqual(['always', 'lint', 'docs', 'build']);
+    expect(r.text).toContain(
+      `refs/heads/feature ${git(d, 'rev-parse', 'HEAD')} refs/heads/feature ${ZERO}`,
+    );
+    // a new branch from the default branch with a cli commit only: the cli gates and the always gate
+    git(d, 'checkout', '-q', '-b', 'only-cli', base);
+    writeFileSync(join(d, 'cli/a.ts'), 'only cli\n');
+    git(d, 'commit', '-q', '--no-verify', '-am', 'cli only');
+    const q = spawnSync('git', ['push', '-q', 'origin', 'only-cli'], { cwd: d, encoding: 'utf8' });
+    expect(q.status, q.stderr).toBe(0);
+    const c = lastRun(d);
+    expect(c.changed).toBe('changed: 1 file, areas touched: cli');
+    expect(c.ran).toEqual(['always', 'lint', 'build']);
+    expect(c.skipped['docs']).toBe('no change in docs, notes');
+  });
+
+  it('a gate that names an area areas: does not define stops the run before any gate', () => {
+    const d = repo2(V2.replace('      - cli\n    on:', '      - nope\n    on:'));
+    const r = run(d, 'manual');
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('the gate build names the area nope, which areas: does not define');
+    expect(log(d, tree(d))).not.toContain('ran ');
+  });
+
+  it.each([
+    ['flow style', `areas:\n  cli: [cli/**]\ngates:\n  a:\n    cmd: X\n`, 2],
+    ['flow style', `areas: { cli: x }\ngates:\n  a:\n    cmd: X\n`, 1],
+    ['flow style', `gates:\n  a:\n    cmd: X\n    on: [pre-push]\n`, 4],
+    ['an anchor or alias', `areas:\n  md:\n    - *.md\ngates:\n  a:\n    cmd: X\n`, 3],
+    ['a list item outside areas or on', `gates:\n  a:\n    cmd: X\n    - b\n`, 4],
+    ['an empty list item', `gates:\n  a:\n    cmd: X\n    on:\n      -\n`, 5],
+    ['a glob outside an area', `areas:\n  - x\ngates:\n  a:\n    cmd: X\n`, 2],
+    ['the area a twice', `areas:\n  a:\n    - x\n  a:\n    - y\ngates:\n  a:\n    cmd: X\n`, 4],
+    [
+      'the key on twice in the gate a',
+      `gates:\n  a:\n    cmd: X\n    on:\n      - pre-push\n    on: pre-commit\n`,
+      6,
+    ],
+    ['a tab in the indentation', `areas:\n  a:\n\t- x\ngates:\n  a:\n    cmd: X\n`, 3],
+  ])('refuses %s in the version 2 keys (line %i) and runs nothing', (why, body, line) => {
+    const d = repo([]);
+    writeFileSync(
+      join(d, GATES),
+      body.replaceAll('X', `node -e "require('fs').writeFileSync('ran.txt','x')"`),
+    );
+    const r = run(d, 'manual');
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain(`line ${line}: ${why}`);
+    expect(existsSync(join(d, 'ran.txt'))).toBe(false);
+  });
+
+  it('leaves no file of its own behind in the log folder', () => {
+    const d = repo2();
+    commitFiles(d, { 'docs/a.md': 'again\n' });
+    push(d, [
+      `refs/heads/x ${git(d, 'rev-parse', 'HEAD')} refs/heads/x ${git(d, 'rev-parse', 'HEAD~1')}`,
+    ]);
+    expect(logs(d).every((f) => f.endsWith('.log'))).toBe(true);
+  });
+});
+
+describe('the glob and plan of the script and of TypeScript agree (spec 025 D-1)', () => {
+  const CASES: [string, string, boolean][] = [
+    ['*.md', 'README.md', true],
+    ['*.md', 'docs/a.md', false],
+    ['docs/**', 'docs/a.md', true],
+    ['docs/**', 'docs/x/y/z.md', true],
+    ['docs/**', 'docs', false],
+    ['docs/**', 'mydocs/a.md', false],
+    ['**/*.ts', 'a.ts', true],
+    ['**/*.ts', 'cli/src/a.ts', true],
+    ['**/*.ts', 'cli/src/a.tsx', false],
+    ['cli/**/test/*.ts', 'cli/test/a.ts', true],
+    ['cli/**/test/*.ts', 'cli/x/y/test/a.ts', true],
+    ['cli/**/test/*.ts', 'cli/test/x/a.ts', false],
+    ['?.txt', 'a.txt', true],
+    ['?.txt', 'ab.txt', false],
+    ['?.txt', '/.txt', false],
+    ['a.b', 'a.b', true],
+    ['a.b', 'axb', false],
+    ['a+b(c)[d]{e}|f$g^h', 'a+b(c)[d]{e}|f$g^h', true],
+    ['a+b(c)[d]{e}|f$g^h', 'aab(c)[d]{e}|f$g^h', false],
+    ['my notes/**', 'my notes/to do.txt', true],
+    ['package.json', 'package.json', true],
+    ['package.json', 'cli/package.json', false],
+    ['**', 'any/thing', true],
+  ];
+
+  it.each(CASES)('%s against %s: %s', (glob, path, expected) => {
+    expect(areaRegExp(glob).test(path)).toBe(expected);
+  });
+
+  it('the awk of the script matches the same, one run for every case', () => {
+    const d = mkdtempSync(join(tmpdir(), 'reins-awk-'));
+    const lines = ['areas:'];
+    const gates = ['gates:'];
+    CASES.forEach(([glob], i) => {
+      lines.push(`  a${i}:`, `    - '${glob}'`);
+      gates.push(`  g${i}:`, `    cmd: c${i}`, '    areas:', `      - a${i}`);
+    });
+    writeFileSync(join(d, 'gates.yaml'), [...lines, ...gates, ''].join('\n'));
+    const ran: boolean[] = CASES.map((_, i) => {
+      writeFileSync(join(d, 'files'), `${CASES[i]![1]}\n`);
+      const out = execFileSync(
+        'awk',
+        ['-v', 'stage=pre-commit', '-v', 'known=yes', '-v', 'cfile=files', GATE_AWK, 'gates.yaml'],
+        { cwd: d, encoding: 'utf8' },
+      );
+      return out.split('\n').includes(`> c${i}`);
+    });
+    expect(ran).toEqual(CASES.map((c) => c[2]));
+  });
+
+  it('gatePlan says what the script says', () => {
+    const text = [
+      'areas:',
+      '  cli:',
+      '    - cli/**',
+      'gates:',
+      '  a:',
+      '    cmd: A',
+      '  b:',
+      '    cmd: B',
+      '    areas: cli',
+      '  c:',
+      '    cmd: C',
+      '    on: pre-push',
+      '  d:',
+      '    cmd: D',
+      '    optional: true',
+      '',
+    ].join('\n');
+    const plan = (stage: string, files: string[] | null) =>
+      gatePlan(text, stage, files).map((x) => `${x.run ? 'run' : 'skip'} ${x.name}: ${x.reason}`);
+    expect(plan('pre-commit', ['docs/x.md'])).toEqual([
+      'run a: always',
+      'skip b: no change in cli',
+      'skip c: not on pre-commit',
+      'skip d: optional',
+    ]);
+    expect(plan('pre-commit', ['cli/x.ts'])).toContain('run b: changed in cli');
+    expect(plan('pre-push', null)).toEqual([
+      'run a: always',
+      'run b: the changed files are not known',
+      'run c: always',
+      'skip d: optional',
+    ]);
+    expect(plan('manual', ['docs/x.md'])).toContain('run b: stage manual runs every gate');
+    // a change to the gates themselves runs every area
+    expect(plan('pre-commit', ['.agents/harness/gates.yaml'])).toContain(
+      'run b: the gates themselves changed',
+    );
+    expect(requiredGates(text)).toEqual(['A', 'B', 'C']);
+    // the same text through the awk of the script
+    const d = mkdtempSync(join(tmpdir(), 'reins-awk-'));
+    writeFileSync(join(d, 'gates.yaml'), text);
+    writeFileSync(join(d, 'files'), 'docs/x.md\n');
+    const out = execFileSync(
+      'awk',
+      ['-v', 'stage=pre-commit', '-v', 'known=yes', '-v', 'cfile=files', GATE_AWK, 'gates.yaml'],
+      { cwd: d, encoding: 'utf8' },
+    );
+    expect(
+      out
+        .split('\n')
+        .filter((l) => /^= (run|skip) /.test(l))
+        .map((l) => l.slice(2)),
+    ).toEqual(plan('pre-commit', ['docs/x.md']));
+    expect(() =>
+      gatePlan('areas: {}\ngates:\n  a:\n    cmd: A\n    areas: [x]\n', 'pre-commit', []),
+    ).toThrow('the gate a names the area x');
+  });
+});
+
+describe('the gates skill (spec 025 R-5)', () => {
+  const path = join(process.cwd(), 'skills/gates/SKILL.md');
+  const text = readFileSync(path, 'utf8');
+  it('conforms, is short, and says what the agent proposes first, asks and never edits', () => {
+    expect(validateSkillFile(path)).toEqual([]);
+    expect(text.split('\n').length).toBeLessThan(100);
+    expect(text).toContain('take out or tidy first');
+    expect(text).toContain('ask the user before you change the gate');
+    expect(text).toContain('in a commit of its own');
+    expect(text).toMatch(/Edit `\.agents\/harness\/run-gates\.sh`/);
+    expect(text).not.toMatch(/^\s*(npx |reins )/m);
   });
 });

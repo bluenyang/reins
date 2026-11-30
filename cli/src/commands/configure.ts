@@ -1,19 +1,19 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isScalar, isSeq, parse, parseDocument, type Document } from 'yaml';
+import { isMap, isScalar, isSeq, parse, parseDocument, type Document } from 'yaml';
 import {
   discoverGates,
-  subdirProposals,
   vendorOf,
   vendors,
+  type Areas,
   type SubdirGate,
   type Vendor,
 } from '../lib/detect.js';
 import {
   actionsOf,
-  formatGateRow,
   gateStatus,
+  reportLines,
   type FileGate,
   type GateAction,
   type StatusRow,
@@ -339,6 +339,12 @@ export interface ConfigureGatesOptions {
    * its state; `all` adds every candidate not applied, and never removes or replaces.
    */
   apply?: string[];
+  /** `<name>=<glob,…>`: define or redefine an area (spec 025 R-5); `<name>=` removes an area no gate names */
+  defineArea?: string[];
+  /** `<gate>=<area,…>`: the areas a gate runs for; `<gate>=` takes them away, and it always runs */
+  area?: string[];
+  /** `<gate>=<stage,…>`: the stages a gate runs at; `<gate>=` takes them away, and it runs at every stage */
+  on?: string[];
 }
 
 export interface ConfigureGatesResult {
@@ -352,26 +358,190 @@ export interface ConfigureGatesResult {
   rows?: StatusRow[];
   /** `refresh`: what was applied, as `<action> <name>` */
   applied?: string[];
+  /** `--define-area`, `--area`, `--on`: what was set, as `<key> <name>: <values>` */
+  set?: string[];
 }
 
 const GATES = '.agents/harness/gates.yaml';
 
+/** A list key of gates.yaml (`areas`, `on`, an area's globs): one value is a list of one, none is empty. */
+const list = (v: unknown): string[] =>
+  v === null || v === undefined ? [] : Array.isArray(v) ? v.map(String) : [String(v)];
+
 /** The gates of a `gates.yaml` document, in its order (gates missing from `order` follow). */
 export function fileGates(text: string): FileGate[] {
-  const g = parse(text) as {
-    gates?: Record<string, { cmd?: string; from?: string; optional?: boolean } | null>;
-    order?: string[];
+  type Raw = {
+    cmd?: string;
+    from?: string;
+    optional?: boolean;
+    areas?: unknown;
+    on?: unknown;
   } | null;
+  const g = parse(text) as { gates?: Record<string, Raw>; order?: string[] } | null;
   const gates = g?.gates ?? {};
   const names = [...new Set([...(g?.order ?? []), ...Object.keys(gates)])];
   return names
     .filter((n) => gates[n]?.cmd)
-    .map((n) => ({
-      name: n,
-      cmd: gates[n]!.cmd!,
-      ...(gates[n]!.from ? { from: gates[n]!.from } : {}),
-      ...(gates[n]!.optional ? { optional: true } : {}),
-    }));
+    .map((n) => {
+      const x = gates[n]!;
+      const areas = list(x.areas);
+      const on = list(x.on);
+      return {
+        name: n,
+        cmd: x.cmd!,
+        ...(x.from ? { from: x.from } : {}),
+        ...(x.optional ? { optional: true } : {}),
+        ...(areas.length ? { areas } : {}),
+        ...(on.length ? { on } : {}),
+      };
+    });
+}
+
+/** The areas a `gates.yaml` document defines (spec 025 D-2), name → globs. */
+export function fileAreas(text: string): Areas {
+  const a = (parse(text) as { areas?: Record<string, unknown> | null } | null)?.areas ?? {};
+  return Object.fromEntries(Object.entries(a).map(([k, v]) => [k, list(v)]));
+}
+
+/** An area name the gate script reads (spec 025 D-2). */
+const AREA_NAME = /^[\w.-]+$/;
+
+/**
+ * Define an area in the document: the top-level `areas:` map is made after `schema` when there is none,
+ * and a schema 1 file becomes schema 2, since it now uses its keys (spec 025 D-2).
+ */
+function defineArea(doc: Document, name: string, globs: string[]): void {
+  const top = doc.contents;
+  if (isMap(top) && !top.has('areas')) {
+    const at = top.items.findIndex((p) => isScalar(p.key) && p.key.value === 'schema');
+    top.items.splice(at + 1, 0, doc.createPair('areas', doc.createNode({})));
+  }
+  blockStyle(doc, 'areas');
+  doc.setIn(['areas', name], doc.createNode(globs));
+  if (doc.get('schema') === 'reins/gates@1') doc.set('schema', 'reins/gates@2');
+}
+
+/** Set a list key of a gate (`areas`, `on`); an empty list takes the key away. */
+function setGateList(doc: Document, gate: string, key: 'areas' | 'on', values: string[]): void {
+  if (values.length) {
+    doc.setIn(['gates', gate, key], doc.createNode(values));
+    if (key === 'areas' && doc.get('schema') === 'reins/gates@1')
+      doc.set('schema', 'reins/gates@2');
+  } else doc.deleteIn(['gates', gate, key]);
+}
+
+/**
+ * A top-level collection that grows is written in block style: the gate script reads no flow style, and
+ * install writes the empty ones as `gates: {}` and `order: []` (spec 025 D-2).
+ */
+function blockStyle(doc: Document, key: string): void {
+  const node = doc.get(key, true);
+  if ((isMap(node) || isSeq(node)) && node.flow) node.flow = false;
+}
+
+/** A gate added with the area of where it was found brings that area's definition when the file has none. */
+function addGate(
+  doc: Document,
+  defs: Areas,
+  g: { name: string; cmd: string; from?: string; optional?: boolean; areas?: string[] },
+): void {
+  for (const a of g.areas ?? []) if (!doc.hasIn(['areas', a])) defineArea(doc, a, defs[a] ?? []);
+  blockStyle(doc, 'gates');
+  doc.setIn(
+    ['gates', g.name],
+    doc.createNode({
+      cmd: g.cmd,
+      ...(g.from ? { from: g.from } : {}),
+      ...(g.optional ? { optional: true } : {}),
+      ...(g.areas?.length ? { areas: g.areas } : {}),
+    }),
+  );
+}
+
+/** `<name>=<a,b,…>` → the name and the list; null when there is no `=` or no name. */
+const assignment = (s: string): { name: string; values: string[] } | null => {
+  const i = s.indexOf('=');
+  if (i <= 0) return null;
+  return {
+    name: s.slice(0, i).trim(),
+    values: s
+      .slice(i + 1)
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean),
+  };
+};
+
+/** A refused `--define-area`, `--area` or `--on`: nothing is written. */
+const refuse = (why: string): ConfigureGatesResult => ({
+  refused: why,
+  code: 1,
+  available: [],
+  added: [],
+  set: [],
+});
+
+/** Every `<name>=<a,b,…>` of a flag, or the message for the first one without `=`. */
+function assignments(
+  xs: string[] | undefined,
+  flag: string,
+): { name: string; values: string[] }[] | string {
+  const out: { name: string; values: string[] }[] = [];
+  for (const x of xs ?? []) {
+    const a = assignment(x);
+    if (!a) return `${flag} ${x}: write <name>=<value,…>`;
+    out.push(a);
+  }
+  return out;
+}
+
+/**
+ * `config gates --define-area`, `--area`, `--on` (spec 025 R-5): set areas and stages without a screen.
+ * Every assignment is checked first; one that cannot be applied refuses the whole call and writes nothing.
+ */
+function setGateKeys(root: string, o: ConfigureGatesOptions): ConfigureGatesResult {
+  const path = join(root, GATES);
+  const doc = parseDocument(readFileSync(path, 'utf8'));
+  const gates = new Set(fileGates(doc.toString()).map((g) => g.name));
+  const defs = assignments(o.defineArea, '--define-area');
+  const areas = assignments(o.area, '--area');
+  const ons = assignments(o.on, '--on');
+  for (const x of [defs, areas, ons]) if (typeof x === 'string') return refuse(x);
+  const [d, a, n] = [defs, areas, ons] as { name: string; values: string[] }[][];
+  const set: string[] = [];
+  for (const x of d!) {
+    if (!AREA_NAME.test(x.name))
+      return refuse(`${x.name}: an area name is letters, digits, _, . and -`);
+    if (x.values.length) defineArea(doc, x.name, x.values);
+    else doc.deleteIn(['areas', x.name]);
+    set.push(`area ${x.name}: ${x.values.join(', ') || 'removed'}`);
+  }
+  const defined = new Set(Object.keys(fileAreas(doc.toString())));
+  for (const x of [...a!, ...n!])
+    if (!gates.has(x.name))
+      return refuse(`no gate ${x.name} — gates: ${[...gates].join(', ') || 'none'}`);
+  for (const x of a!) {
+    const missing = x.values.filter((v) => !defined.has(v));
+    if (missing.length)
+      return refuse(
+        `${x.name}: no area ${missing.join(', ')} — define it with --define-area <name>=<glob,…> (areas: ${[...defined].join(', ') || 'none'})`,
+      );
+    setGateList(doc, x.name, 'areas', x.values);
+    set.push(`areas of ${x.name}: ${x.values.join(', ') || 'none — always runs'}`);
+  }
+  for (const x of n!) {
+    setGateList(doc, x.name, 'on', x.values);
+    set.push(`on of ${x.name}: ${x.values.join(', ') || 'every stage'}`);
+  }
+  // an area a gate still names cannot go
+  const named = new Set(fileGates(doc.toString()).flatMap((g) => g.areas ?? []));
+  for (const x of d!)
+    if (!x.values.length && named.has(x.name))
+      return refuse(`the area ${x.name} is named by a gate — take it off the gate first (--area)`);
+  const top = doc.get('areas');
+  if (isMap(top) && top.items.length === 0) doc.delete('areas');
+  if (set.length) writeFileSync(path, doc.toString({ lineWidth: 0 }));
+  return { available: [], added: [], set };
 }
 
 /**
@@ -380,6 +550,7 @@ export function fileGates(text: string): FileGate[] {
  */
 function appendOrder(doc: Document, name: string): void {
   if (isSeq(doc.get('order'))) {
+    blockStyle(doc, 'order');
     doc.addIn(['order'], name);
     return;
   }
@@ -391,7 +562,8 @@ function appendOrder(doc: Document, name: string): void {
 export function gateRows(root: string): StatusRow[] | null {
   const path = join(root, GATES);
   if (!existsSync(path)) return null;
-  return gateStatus(root, fileGates(readFileSync(path, 'utf8')), discoverGates(root).candidates);
+  const found = discoverGates(root);
+  return gateStatus(root, fileGates(readFileSync(path, 'utf8')), found.candidates, found.areas);
 }
 
 /** Where a refresh leaves its rows for the agent who applies the user's picks (024 S-12). */
@@ -406,8 +578,9 @@ export function writeRefreshList(root: string, rows: StatusRow[]): void {
     `- made: ${new Date().toISOString()}`,
     `- gates.yaml: sha256 ${createHash('sha256').update(text).digest('hex').slice(0, 16)}`,
     '- The user picks from this list; an agent applies the picks to `.agents/harness/gates.yaml` in a commit of its own. The agent does not run reins.',
+    '- Removal candidates come first: look at what to take out before what to add. A gate without areas always runs.',
     '',
-    ...rows.map((r) => `- ${formatGateRow(r)}`),
+    ...reportLines(rows).map((l) => (l === '' ? '' : l.endsWith(':') ? `## ${l}` : `- ${l}`)),
     '',
   ].join('\n');
   mkdirSync(join(root, '.loctx'), { recursive: true });
@@ -440,11 +613,13 @@ export function configureGates(o: ConfigureGatesOptions = {}): ConfigureGatesRes
   const path = join(root, GATES);
   if (!existsSync(path))
     return { refused: 'no gates.yaml — run reins install', code: 2, available: [], added: [] };
+  if (o.defineArea?.length || o.area?.length || o.on?.length) return setGateKeys(root, o);
   const doc = parseDocument(readFileSync(path, 'utf8'));
   const have = new Set<string>(
     Object.keys((doc.toJS() as { gates?: Record<string, unknown> } | null)?.gates ?? {}),
   );
-  const available = subdirProposals(root).filter((g) => !have.has(g.name));
+  const found = discoverGates(root);
+  const available = found.proposals.filter((g) => !have.has(g.name));
   if (o.refresh || o.apply) {
     const rows = gateRows(root) ?? [];
     writeRefreshList(root, rows);
@@ -484,14 +659,7 @@ export function configureGates(o: ConfigureGatesOptions = {}): ConfigureGatesRes
         doc.setIn(['gates', row.name, 'cmd'], row.found!.cmd);
         doc.setIn(['gates', row.name, 'from'], row.found!.from);
       } else {
-        doc.setIn(
-          ['gates', row.name],
-          doc.createNode({
-            cmd: row.cmd,
-            from: row.from,
-            ...(row.optional ? { optional: true } : {}),
-          }),
-        );
+        addGate(doc, found.areas, row);
         appendOrder(doc, row.name);
       }
       applied.push(`${action} ${row.name}`);
@@ -512,7 +680,7 @@ export function configureGates(o: ConfigureGatesOptions = {}): ConfigureGatesRes
   const added: string[] = [];
   for (const n of new Set(names)) {
     const g = available.find((x) => x.name === n)!;
-    doc.setIn(['gates', g.name], doc.createNode({ cmd: g.cmd, from: g.from }));
+    addGate(doc, found.areas, g);
     appendOrder(doc, g.name);
     added.push(g.name);
   }

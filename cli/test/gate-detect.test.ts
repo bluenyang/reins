@@ -13,7 +13,15 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { runInstall } from '../src/commands/install.js';
 import { defaultsAsker } from '../src/lib/ask.js';
-import { detectCandidates, discoverGates, REASON, type Candidate } from '../src/lib/detect.js';
+import {
+  areaCandidates,
+  areaOf,
+  detectCandidates,
+  discoverGates,
+  REASON,
+  type Candidate,
+} from '../src/lib/detect.js';
+import { gatePlan } from '../src/lib/gate-script.js';
 
 /** Spec 024 V-3 and V-4: gate discovery by pattern, body, workspace and CI. */
 
@@ -493,5 +501,104 @@ describe('the rules, row by row (024 V-3)', () => {
       order: string[];
     };
     expect(g.order).toEqual(['format-check', 'build']);
+  });
+});
+
+describe('area candidates (spec 025 R-5)', () => {
+  it('one per workspace package, one per top-level directory without one, and docs', () => {
+    const d = repo({
+      'package.json': pkg({ check: 'tsc' }, { workspaces: ['packages/*'] }),
+      'packages/cli/package.json': pkg({ test: 'vitest' }),
+      'packages/core/package.json': pkg({ test: 'vitest' }),
+      'cli/index.ts': '',
+      'src/a.ts': '',
+      'docs/a.md': '',
+      'README.md': '',
+      'node_modules/x/package.json': '{}',
+      'dist/a.js': '',
+      '.github/workflows/x.yml': '',
+      'coverage/x': '',
+    });
+    expect(areaCandidates(d)).toEqual({
+      cli: ['packages/cli/**'],
+      core: ['packages/core/**'],
+      'cli-2': ['cli/**'],
+      src: ['src/**'],
+      docs: ['docs/**', '*.md'],
+    });
+    // packages/ holds packages, so it is no area of its own
+    expect(Object.values(areaCandidates(d)).flat()).not.toContain('packages/**');
+    expect(areaCandidates(repo({ 'README.md': '' }))).toEqual({ docs: ['*.md'] });
+    expect(areaCandidates(repo({ 'docs/x.md': '' }))).toEqual({ docs: ['docs/**'] });
+    expect(areaCandidates(repo({ 'a.txt': '' }))).toEqual({});
+  });
+
+  it('a gate gets the area of the deepest directory that holds it; a root gate none', () => {
+    const areas = { app: ['apps/web/**'], apps: ['apps/**'], docs: ['docs/**', '*.md'] };
+    expect(areaOf(areas, 'apps/web')).toBe('app');
+    expect(areaOf(areas, 'apps/web/sub')).toBe('app');
+    expect(areaOf(areas, 'apps/api')).toBe('apps');
+    expect(areaOf(areas, 'appsx')).toBeUndefined();
+    expect(areaOf(areas, '')).toBeUndefined();
+  });
+
+  it('croffle: root gates always run; the desktop and server gates carry their area', () => {
+    const r = discoverGates(join(FIX, 'croffle'));
+    expect(r.areas).toEqual({
+      desktop: ['apps/desktop/**'],
+      cli: ['packages/cli/**'],
+      types: ['packages/types/**'],
+      // apps/server is a project of its own outside the workspace: an area is made for where its gates are
+      server: ['apps/server/**'],
+    });
+    expect(r.gates.every((g) => !g.areas)).toBe(true);
+    const area = Object.fromEntries(r.proposals.map((g) => [g.name, g.areas?.join(',') ?? '']));
+    expect(area['apps-desktop-test']).toBe('desktop');
+    expect(area['apps-server-build']).toBe('server');
+    expect(area['apps-server-web-build']).toBe('server');
+    expect(area['typecheck-desktop']).toBe('');
+  });
+
+  it('install writes schema 2 with the areas, the chosen gates with theirs, and the script reads it', async () => {
+    const d = repo({
+      'package.json': pkg({ check: 'node -e 0', build: 'node -e 1' }),
+      'web/package.json': pkg({ test: 'node -e 2' }),
+      'docs/a.md': '',
+    });
+    await runInstall({
+      mode: 'manual',
+      cwd: d,
+      asker: {
+        ask: async (q, f) => (q.startsWith('subdirectory gates') ? 'web-test' : f),
+        close() {},
+      },
+      detectVendors: () => [{ name: 'claude', cli: 'claude', detected: true }],
+    });
+    const text = readFileSync(join(d, '.agents/harness/gates.yaml'), 'utf8');
+    const g = parse(text) as {
+      schema: string;
+      areas: Record<string, string[]>;
+      gates: Record<string, { areas?: string[] }>;
+    };
+    expect(g.schema).toBe('reins/gates@2');
+    expect(g.areas).toEqual({ web: ['web/**'], docs: ['docs/**'] });
+    expect(g.gates['check']!.areas).toBeUndefined();
+    expect(g.gates['web-test']!.areas).toEqual(['web']);
+    // block style only: what the gate script reads
+    expect(text).not.toMatch(/[[{]/);
+    expect(gatePlan(text, 'pre-commit', ['docs/a.md']).map((x) => `${x.name}:${x.run}`)).toEqual([
+      'check:true',
+      'build:true',
+      'web-test:false',
+    ]);
+    execFileSync('git', ['add', '-A'], { cwd: d });
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x'], {
+      cwd: d,
+    });
+    const out = execFileSync('sh', ['.agents/harness/run-gates.sh', 'manual'], {
+      cwd: d,
+      encoding: 'utf8',
+    });
+    expect(out).toContain('run web-test: stage manual runs every gate');
   });
 });

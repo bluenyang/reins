@@ -1,6 +1,6 @@
 ---
 group: executor
-summary: "Runs things and reports what they printed: large tool logs, research, test runs, releases."
+summary: "Runs things and reports what they printed: large tool logs, research, test runs, pushing work branches."
 roles:
   tool-executor:
     does: "Summarise a large tool output (hooks, checks, lint) for the PL: what failed, file:line, the raw log path."
@@ -19,9 +19,10 @@ roles:
       - "change a check or its expected result"
     tools: { write: false, shell: true, push: false }
   deployer:
-    does: "Push, open the PR, wait for CI, merge and cut releases within what the user's settings or instruction allow."
+    does: "Push the work branch, open the pull request and wait for CI; report the result. A person merges and releases."
     must_not:
-      - "release stable without the user's explicit instruction"
+      - "merge a pull request or push to the default branch"
+      - "publish a package, create a release or a tag, or dispatch a release workflow"
       - "force-push, delete tags or rewrite the default branch"
       - "touch production"
     tools: { write: false, shell: true, push: true }

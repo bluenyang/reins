@@ -9,13 +9,13 @@ roles:
       - "change the plan or scope without the PM"
     tools: { write: false, shell: true, push: false }
   plan-reviewer:
-    does: "Check the spec and its work units against the user's own words, the approved intent and the product boundary."
+    does: "Check the spec and its plans against the user's own words, the intents and the product boundary."
     must_not:
       - "approve a plan that moves the product boundary without the user"
       - "edit the plan; return findings instead"
     tools: { write: false, shell: true, push: false }
   code-reviewer:
-    does: "Find defects and departures from the spec in the diff and propose fixes, with file:line."
+    does: "Review the diff for correctness only and grade each finding Important, Nit or pre-existing, with file:line and evidence."
     must_not:
       - "edit code"
       - "decide a merge"
@@ -31,7 +31,7 @@ roles:
       - "edit the document"
     tools: { write: false, shell: true, push: false }
   retrospector:
-    does: "After a version, read the audit and the release and propose changes to AGENTS.md, skills and the harness, including whether the groups switched on paid for themselves, and propose knowledge candidates from the decisions and failures repeated in history and the audit."
+    does: "After a version, read its history, completion reports, any audit and the release, and propose changes to AGENTS.md, skills and the harness, including whether the groups switched on paid for themselves, and knowledge candidates from the decisions and failures that repeated."
     must_not:
       - "apply a proposal; the user accepts and the PM or `config`/`update` applies"
     tools: { write: false, shell: true, push: false }
@@ -43,6 +43,6 @@ roles:
 ---
 # pl
 
-- Routine review takes one reviewer. Discussion (every assigned model) is for large decisions, the remedy after an audit finds a violation, an incident of the flow not being followed, or an unresolved disagreement — never ticket-level review.
+- Routine review takes one reviewer. Discussion (every assigned model) is for large decisions, incidents or an unresolved disagreement — never routine review.
 - Every finding names its evidence (file:line, commit, log path). No evidence path means "cannot confirm", never a pass.
 - Return the result with a reason to the PM; do not call another model.

@@ -6,11 +6,12 @@ import { workTreeReader, type Reader } from './reader.js';
 import { resolveRoles, type BindingsV2 } from './bindings.js';
 import { agentName, claudeAgents } from './agents-md.js';
 import { splitFrontmatter } from './skills.js';
+import { profileOf } from './profile.js';
 import { GATE_SCRIPT, renderGateScript } from './gate-script.js';
 
 /**
  * Files generated from `.agents/harness/` (design §6): `.claude/agents/rs-<group>-<role>.md` for roles
- * switched on in multi mode on a Claude model, the `.claude/skills/` copy, `.claude/settings.json` deny
+ * switched on in multi mode on a Claude model (profile full only), the `.claude/skills/` copy, `.claude/settings.json` deny
  * rules, and the gate script `.agents/harness/run-gates.sh` from `gates.yaml`. Generated from the committed team file only, so no personal override makes drift.
  */
 export const MANIFEST = '.agents/harness/generated.yaml';
@@ -162,7 +163,8 @@ export function generateVendorFiles(root: string, rd: Reader = workTreeReader(ro
   if (rd.list(harness).length === 0) return out;
   const text = rd.read(`${harness}/bindings.yaml`);
   const doc = text ? (parse(text) as BindingsV2 | null) : null;
-  if (doc?.schema === 'reins/bindings@2') {
+  // the rs-* agents come with the full profile only (spec 025 D-5); light calls a plain subagent of the model
+  if (doc?.schema === 'reins/bindings@2' && profileOf(doc) === 'full') {
     const groups = new Map<string, GroupDoc>();
     for (const r of resolveRoles(doc).filter((x) => x.on)) {
       const agents = claudeAgents(r);

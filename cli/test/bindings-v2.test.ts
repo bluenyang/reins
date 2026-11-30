@@ -7,7 +7,6 @@ import {
   auditBinding,
   defaultBindings,
   auditFallback,
-  auditRequired,
   convertV1,
   fallbackProblems,
   mergeLocal,
@@ -71,7 +70,7 @@ describe('bindings v2 resolution (019 S-4, S-5)', () => {
     expect(pick(doc, 'advisor', 'committee').models).toEqual([fable, sol]);
   });
 
-  it('the audit runs on the auditor model, else on no named model; required unless false', () => {
+  it('the audit runs on the auditor model, else on no named model', () => {
     const base: BindingsV2 = { schema: 'reins/bindings@2', default: fable };
     // `default` named the PM's model before 0.3.2; nothing reads it now (022 S-27a)
     expect(auditBinding(base)).toBeUndefined();
@@ -79,8 +78,19 @@ describe('bindings v2 resolution (019 S-4, S-5)', () => {
     expect(mergeLocal(base, {}).default).toBeUndefined();
     expect(defaultBindings([]).default).toBeUndefined();
     expect(auditBinding({ ...base, groups: { auditor: sol } })).toEqual(sol);
-    expect(auditRequired(base)).toBe(true);
-    expect(auditRequired({ ...base, audit: { required: false } })).toBe(false);
+  });
+
+  it('a new file is light and has no audit switch; the profile is the team’s (spec 025 R-6, R-8)', () => {
+    expect(defaultBindings([])).toMatchObject({ mode: 'single', profile: 'light' });
+    expect(defaultBindings([]).audit).toBeUndefined();
+    expect(defaultBindings([], 'full').profile).toBe('full');
+    const team: BindingsV2 = { schema: 'reins/bindings@2', profile: 'light' };
+    expect(mergeLocal(team, { profile: 'full' }).profile).toBe('light');
+    expect(mergeLocal(team, { audit: { required: false } }).audit).toBeUndefined();
+    // an old file's audit switch still loads; a profile other than light or full does not
+    expect(validateBindings({ ...team, audit: { required: true } })).toEqual([]);
+    expect(validateBindings({ ...team, profile: 'full' })).toEqual([]);
+    expect(validateBindings({ ...team, profile: 'medium' })).not.toEqual([]);
   });
 });
 
@@ -245,6 +255,7 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
         implementer: { ...sonnet, fallback: terra },
         executor: { ...terra, fallback: sonnet },
       }),
+      profile: 'full',
       tools: { openai: { cli: 'codex' } },
     };
     const t = renderDelegation(doc);
@@ -268,6 +279,19 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
     expect(FALLBACK_RULE).toContain('stop and ask');
     // a person's own table is drawn the same way
     expect(localDelegation(base, doc)).toContain('; fallback: openai gpt-6.1-terra — ');
+    // light: no rs-* files and no role files, so a Claude role is a plain subagent of its model (design §2)
+    const light = renderDelegation({ ...doc, profile: 'light' });
+    expect(light).toContain(
+      '| implementer/code | claude claude-sonnet-5-5 | a subagent on `claude-sonnet-5-5`; fallback: openai gpt-6.1-terra — `codex exec -m gpt-6.1-terra -s workspace-write -` (task on stdin) |',
+    );
+    expect(light).toContain(
+      '; fallback: claude claude-sonnet-5-5 — a subagent on `claude-sonnet-5-5` |',
+    );
+    expect(light).toContain(
+      '| pl/control | claude claude-sonnet-5-5 | a subagent on `claude-sonnet-5-5` |',
+    );
+    expect(light).not.toContain('rs-');
+    expect(light).not.toContain('.agents/harness/roles/');
   });
 
   it('(d, l) without a fallback the section is what 0.3.0 wrote, to the letter', () => {

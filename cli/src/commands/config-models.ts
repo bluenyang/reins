@@ -243,6 +243,25 @@ async function groupScreen(
 }
 
 /**
+ * The `audit` item of `reins config` (design §9): the recommended model for an audit a person asks for —
+ * the auditor group of the team file. Nothing makes the audit run; the delegation table names the model.
+ */
+export async function auditScreen(o: ModelsScreenOptions): Promise<'back' | 'exit'> {
+  const spec = readTeam(o.root).doc?.groups?.auditor;
+  const write = async (opts: Omit<ConfigureBindingsOptions, 'cwd' | 'local'>, label: string) => {
+    const r = await configureBindings({ cwd: o.root, ...opts });
+    if (r.refused) o.prompter.note(`not changed: ${r.refused}`);
+    else if (r.changed.length === 0) o.prompter.note(`${label}: already so — nothing changed`);
+    else
+      o.prompter.note(
+        `${label}: written to .agents/harness/bindings.yaml and the delegation table — commit them`,
+      );
+    if (r.localDelegation) o.prompter.note(LOCAL_DELEGATION_NOTE(r.localDelegation));
+  };
+  return groupScreen(o, 'auditor', spec, write);
+}
+
+/**
  * The fallback of a group's model or of a role's own model (design §5): pick a model, or clear it. Only a
  * place that has a model in the file being written can take one; `configureBindings` says so otherwise.
  */

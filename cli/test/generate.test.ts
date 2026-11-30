@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,12 +11,14 @@ import { forcePushRules, generateVendorFiles, readGroup } from '../src/lib/gener
 import { deniedBy } from './helpers/claude-bash-rule.js';
 import { splitFrontmatter } from '../src/lib/skills.js';
 
-async function installed(vendors: string[]): Promise<string> {
+/** An install; `full` by default here, since the rs-* agents and role files come with that profile only. */
+async function installed(vendors: string[], profile: 'light' | 'full' = 'full'): Promise<string> {
   const d = mkdtempSync(join(tmpdir(), 'reins-gen-'));
   execFileSync('git', ['init', '-q'], { cwd: d });
   writeFileSync(join(d, 'package.json'), '{}');
   await runInstall({
     mode: 'auto',
+    profile,
     asker: defaultsAsker,
     cwd: d,
     detectVendors: () =>
@@ -29,10 +31,10 @@ async function installed(vendors: string[]): Promise<string> {
   return d;
 }
 
-const multi = (d: string, groups: string): void =>
+const multi = (d: string, groups: string, profile: 'light' | 'full' = 'full'): void =>
   writeFileSync(
     join(d, '.agents/harness/bindings.yaml'),
-    `schema: reins/bindings@2\nmode: multi\ndefault: { vendor: claude, model: claude-opus-5-5 }\ngroups:\n${groups}`,
+    `schema: reins/bindings@2\nmode: multi\nprofile: ${profile}\ndefault: { vendor: claude, model: claude-opus-5-5 }\ngroups:\n${groups}`,
   );
 
 describe('Claude Code generator (design §6)', () => {
@@ -98,6 +100,20 @@ describe('Claude Code generator (design §6)', () => {
     expect(String(data?.['disallowedTools'])).toContain('Write');
     expect(body).toContain('write files');
     expect(body).not.toMatch(/reins (check|gate|status|unit)/);
+  });
+
+  it('light + multi: no rs-* file and no role files; the table calls a subagent of the model (spec 025 D-5)', async () => {
+    const d = await installed(['claude'], 'light');
+    expect(existsSync(join(d, '.agents/harness/roles'))).toBe(false);
+    multi(d, '  executor: { vendor: claude, model: claude-haiku-5-5 }\n', 'light');
+    const g = generateVendorFiles(d);
+    expect(g.writes.filter((w) => w.path.startsWith('.claude/agents/'))).toEqual([]);
+    // even with the role files there, light makes no agent file
+    const full = await installed(['claude']);
+    multi(full, '  executor: { vendor: claude, model: claude-haiku-5-5 }\n', 'light');
+    expect(
+      generateVendorFiles(full).writes.filter((w) => w.path.startsWith('.claude/agents/')),
+    ).toEqual([]);
   });
 
   it('settings.json denies secrets without hiding templates, and force push / hook bypass', async () => {

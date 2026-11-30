@@ -49,16 +49,31 @@ program
     '--hooks',
     'add the project gate commands to existing husky hooks (otherwise only proposed)',
   )
+  .option(
+    '--profile <profile>',
+    'light (skill bodies only, the default) | full (adds references, role files and rs-* agents)',
+  )
   .option('--dry-run', 'show what would be written')
   .option('--json')
   .action(
-    async (o: { mode: 'manual' | 'auto'; hooks?: boolean; dryRun?: boolean; json?: boolean }) => {
+    async (o: {
+      mode: 'manual' | 'auto';
+      hooks?: boolean;
+      profile?: string;
+      dryRun?: boolean;
+      json?: boolean;
+    }) => {
+      if (o.profile !== undefined && o.profile !== 'light' && o.profile !== 'full') {
+        process.stderr.write(`reins install: --profile must be light or full\n`);
+        process.exit(1);
+      }
       // screens only on a terminal, in manual mode, without --json; otherwise the line-based questions
       const screens = o.mode === 'manual' && !o.json && isInteractive();
       const asker = o.mode === 'auto' || screens ? defaultsAsker : await stdinAsker();
       const r = await runInstall({
         mode: o.mode,
         hooks: o.hooks,
+        profile: o.profile as 'light' | 'full' | undefined,
         dryRun: o.dryRun,
         asker,
         prompter: screens ? await clackPrompter() : undefined,
@@ -174,7 +189,9 @@ program
 const config = program
   .command('config')
   .alias('configure')
-  .description('settings: models and roles, agent tools, mode, audit; a screen on a terminal');
+  .description(
+    'settings: models and roles, agent tools, mode, profile, audit model; a screen on a terminal',
+  );
 
 config
   .command('screen', { isDefault: true, hidden: true })
@@ -194,7 +211,10 @@ config
     '<group>|<group>.<role>=<model>|none — what to call when that model cannot be called',
   )
   .option('--mode <mode>', 'single | multi')
-  .option('--audit <state>', 'on | off — the per-version audit')
+  .option(
+    '--profile <profile>',
+    'light | full — references, role files and rs-* agents (the team file only)',
+  )
   .option('--tools <pairs...>', '<tool>=on|off')
   .option('--detect', 'detect the agent tools again')
   .option('--local', 'write your own override to .loctx/bindings.local.yaml')
@@ -207,7 +227,7 @@ config
       off?: string[];
       fallback?: string[];
       mode?: string;
-      audit?: string;
+      profile?: string;
       tools?: string[];
       detect?: boolean;
       local?: boolean;
@@ -218,8 +238,8 @@ config
         process.stderr.write(`reins config bindings: --mode must be single or multi\n`);
         process.exit(1);
       }
-      if (o.audit && o.audit !== 'on' && o.audit !== 'off') {
-        process.stderr.write(`reins config bindings: --audit must be on or off\n`);
+      if (o.profile && o.profile !== 'light' && o.profile !== 'full') {
+        process.stderr.write(`reins config bindings: --profile must be light or full\n`);
         process.exit(1);
       }
       const r = await configureBindings({
@@ -228,7 +248,7 @@ config
         off: o.off,
         fallback: o.fallback,
         mode: o.mode as 'single' | 'multi' | undefined,
-        audit: o.audit as 'on' | 'off' | undefined,
+        profile: o.profile as 'light' | 'full' | undefined,
         tools: o.tools,
         detect: o.detect,
         local: o.local,
@@ -253,6 +273,10 @@ config
         process.stdout.write(
           '• AGENTS.md has a mode-changed note — the PM checks the project sections in the next conversation\n',
         );
+      if (r.profileFiles) {
+        for (const p of r.profileFiles.written) process.stdout.write(`  + ${p}\n`);
+        for (const p of r.profileFiles.removed) process.stdout.write(`  - ${p}\n`);
+      }
       if (r.generated)
         for (const line of formatGenerated(r.generated)) process.stdout.write(`${line}\n`);
     },

@@ -104,7 +104,14 @@ describe('reins update', () => {
     const d = mkdtempSync(join(tmpdir(), 'reins-up-'));
     execFileSync('git', ['init', '-q'], { cwd: d });
     writeFileSync(join(d, 'package.json'), '{}');
-    await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
+    // the rs-* agents come with the full profile (spec 025 D-5)
+    await runInstall({
+      mode: 'auto',
+      profile: 'full',
+      asker: defaultsAsker,
+      cwd: d,
+      detectVendors: claude,
+    });
     const on = await configureBindings({
       cwd: d,
       mode: 'multi',
@@ -248,7 +255,7 @@ describe('reins update', () => {
     });
     const pin = join(d, '.agents/harness/install.yaml');
     writeFileSync(pin, readFileSync(pin, 'utf8').replace(/version: .*/, 'version: 0.0.9'));
-    const role = join(d, '.agents/harness/roles/pl.md');
+    const role = join(d, '.agents/harness/templates/spec.md');
     writeFileSync(role, `${readFileSync(role, 'utf8')}\nold text\n`);
     const b = join(d, '.agents/harness/bindings.yaml');
     writeFileSync(

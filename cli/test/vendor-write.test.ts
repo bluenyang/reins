@@ -35,6 +35,7 @@ async function setup(pre: Record<string, string> = {}, vendors = ['claude']): Pr
   }
   await runInstall({
     mode: 'auto',
+    profile: 'full', // the rs-* agents of these tests come with the full profile (spec 025 D-5)
     asker: defaultsAsker,
     cwd: d,
     detectVendors: only(vendors),
@@ -45,7 +46,7 @@ async function setup(pre: Record<string, string> = {}, vendors = ['claude']): Pr
 const multi = (d: string, groups: string): void =>
   writeFileSync(
     join(d, '.agents/harness/bindings.yaml'),
-    `schema: reins/bindings@2\nmode: multi\ndefault: { vendor: claude, model: claude-opus-5-5 }\ngroups:\n${groups}`,
+    `schema: reins/bindings@2\nmode: multi\nprofile: full\ndefault: { vendor: claude, model: claude-opus-5-5 }\ngroups:\n${groups}`,
   );
 
 describe('writing generated files (design §6)', () => {

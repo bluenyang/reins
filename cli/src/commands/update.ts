@@ -551,8 +551,9 @@ async function updateNow(o: UpdateOptions): Promise<UpdateResult> {
 
 /**
  * What the install step said that someone running `update` has to see (design §6): a hooks block that was
- * rewritten and what it held, the hook line to add where reins does not add it, and a generated file left
- * alone for another reason than a hand edit (those have a line of their own). The rest of the install
+ * rewritten and what it held, the hook line to add where reins does not add it, a generated file left
+ * alone for another reason than a hand edit (those have a line of their own), and an AGENTS.md block not
+ * placed. The rest of the install
  * notes (onboarding, the first conversation) is for `install`.
  */
 export function updateNotes(r: UpdateResult): string[] {
@@ -562,6 +563,8 @@ export function updateNotes(r: UpdateResult): string[] {
       n.startsWith('hook proposal') ||
       n.startsWith('no hook tool found') ||
       (n.startsWith('left alone ') && !n.includes(': edited by hand')) ||
+      // a block the project's own section stands in for (croffle's `## Layout`, found applying 0.4)
+      n.startsWith('AGENTS.md block ') ||
       // the personal force-with-lease line and its migration from the team file (024 S-26a, review 6)
       n.startsWith('force push with lease') ||
       n.startsWith('.claude/settings.local.json'),

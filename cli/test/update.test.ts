@@ -332,6 +332,21 @@ describe('reins update', () => {
       for (const n of [onboardingNote(false), onboardingNote(true), reconcileNote('x'), tidyNote()])
         expect(n).toContain(g);
     });
+
+    it('the tidy and reset notes do not block other work; onboarding and reconcile come first (0.4.0-rc.1 trial)', () => {
+      // in the rc.1 trial an agent refused the person's request because the reset note said "do this first"
+      const nonBlocking = 'It does not block other work';
+      for (const n of [tidyNote(), resetNote('light'), resetNote('full')]) {
+        expect(n).toContain(nonBlocking);
+        expect(n).not.toContain('do this first');
+      }
+      for (const n of [onboardingNote(false), reconcileNote('x')])
+        expect(n).toContain('do this first');
+      const onboard = readFileSync(join(process.cwd(), 'skills/onboard/SKILL.md'), 'utf8');
+      expect(onboard).toContain(
+        'tidy and reset are offered first but never block what the person asks for',
+      );
+    });
   });
 
   it('brings an old pin and a hand-edited harness file back to upstream, keeping bindings', async () => {

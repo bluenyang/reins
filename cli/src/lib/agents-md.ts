@@ -220,7 +220,7 @@ export const TIDY_PENDING = '<!-- reins:tidy pending -->';
 export function tidyNote(): string {
   return [
     TIDY_PENDING,
-    `> **AGENTS.md guide — do this first in the next conversation.** reins now ships a guide for what this file holds (\`.agents/harness/templates/agents-md-guide.md\`). Run the \`onboard\` skill: with the user, sort the project sections by the guide — current work and plans to the roadmap, decisions to knowledge candidates, personal notes to \`.loctx/\` — and show what went where. Then change the marker above to \`<!-- reins:tidy done -->\`.`,
+    `> **AGENTS.md guide — offer this at the start of the next conversation.** It does not block other work: if the person asks for something else, do that and mention once that this is pending. reins now ships a guide for what this file holds (\`.agents/harness/templates/agents-md-guide.md\`). Run the \`onboard\` skill: with the user, sort the project sections by the guide — current work and plans to the roadmap, decisions to knowledge candidates, personal notes to \`.loctx/\` — and show what went where. Then change the marker above to \`<!-- reins:tidy done -->\`.`,
   ].join('\n');
 }
 
@@ -248,7 +248,7 @@ export function resetNote(profile: 'light' | 'full'): string {
   ];
   return [
     RESET_PENDING,
-    `> **Reset to 0.4 — do this first in the next conversation.** reins moved this repository from the 0.3 flow to 0.4: skills picked by their description instead of a fixed flow, and a person who confirms the plan, checks the completion report, merges and releases. Run the \`onboard\` skill and go through these with the person: ${todo.map((t, i) => `(${i + 1}) ${t}`).join('; ')}. Then change the marker above to \`<!-- reins:reset done -->\`.`,
+    `> **Reset to 0.4 — offer this at the start of the next conversation.** It does not block other work: if the person asks for something else, do that and mention once that this is pending. reins moved this repository from the 0.3 flow to 0.4: skills picked by their description instead of a fixed flow, and a person who confirms the plan, checks the completion report, merges and releases. Run the \`onboard\` skill and go through these with the person: ${todo.map((t, i) => `(${i + 1}) ${t}`).join('; ')}. Then change the marker above to \`<!-- reins:reset done -->\`.`,
   ].join('\n');
 }
 

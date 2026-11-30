@@ -107,7 +107,9 @@ describe('reins install (019, design §9)', () => {
     ]);
     for (const gone of ['settings', 'flow', 'records', 'stops'])
       expect(agents).not.toContain(`reins:begin ${gone}`);
-    expect(agents).toContain('checks the completion report, merges, and releases (rc included)');
+    expect(agents).toContain(
+      'merges every pull request (documents and records included), and releases (rc included)',
+    );
     // what the stops block said about irreversible actions (024 S-27) is in the people block
     expect(agents).toContain('a force push to the default branch or a tag, deleting a tag');
     expect(existsSync(join(d, '.agents/intent'))).toBe(false);

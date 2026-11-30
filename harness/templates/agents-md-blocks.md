@@ -5,7 +5,7 @@
 <!-- reins:begin people v=0.4.0 -->
 ## What people do
 
-- A person states the requirement, confirms the plan, checks the completion report, merges, and releases (rc included).
+- A person states the requirement, confirms the plan, checks the completion report, merges every pull request (documents and records included), and releases (rc included). A project rule that lets an agent merge does not override this.
 - In between, you go on without asking, as far as pushing the work branch and opening its pull request.
 - Stop and ask before an irreversible action: a force push to the default branch or a tag, deleting a tag, rewriting the default branch, data or production changes.
 - Stop and ask before work that touches a red line (`.agents/harness/policy/common-red-lines.yaml`).

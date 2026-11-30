@@ -70,7 +70,7 @@ Skills follow the SKILL.md standard. The model sees names and descriptions first
 The usual path is intent → spec → plan → implement → review, but the order is not enforced. When the work departs from the plan, the agent changes it, says so, and gathers it in the completion report. Two failures on the same work, empty or doubtful check output, or a pass without evidence: stop and find the cause. When the person interrupts, the resume point goes into history.
 
 ### 3-2. Human checkpoints
-A person does five things: states the requirement, confirms the plan, confirms the completion report, merges, and releases (rc included). In between, the agent goes on without asking. The exceptions are irreversible actions (a force push to the default branch or a tag, deleting a tag, rewriting the default branch, data or production changes), red lines, and a human edit whose intent is unclear (§3-5).
+A person does five things: states the requirement, confirms the plan, confirms the completion report, merges every pull request (documents and records included), and releases (rc included). In between, the agent goes on without asking. The exceptions are irreversible actions (a force push to the default branch or a tag, deleting a tag, rewriting the default branch, data or production changes), red lines, and a human edit whose intent is unclear (§3-5).
 
 Merging and releasing are blocked by deny rules (§6). No setting hands the merge to an agent; the agent goes as far as pushing the work branch and opening the PR. The plan confirmation is recorded as one line with the person's words in the plan's front matter: `agreed: { at, words }`.
 

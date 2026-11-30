@@ -9,6 +9,51 @@ everything planned for it is done, later `rc.N` are stabilisation only (see
 This file is about the package. The harness that `reins update` re-applies to installed projects
 has its own notes in [harness/CHANGELOG.md](harness/CHANGELOG.md).
 
+## [0.4.0] — unreleased
+
+Spec 025: less harness and a place for the human. The flow that forced its order, the quoted approvals and
+the mandatory audits are gone; what remains are skills the model picks, five points where a person steps in,
+gates by area and an optional audit of risk. Origin: another project where the review → re-implement → gate
+loop ran for more than six hours ([design conversation of 2026-11-30](docs/conversation/2026-11-30_0.4-reset.md), Korean).
+
+### Added
+- Skills `plan` (one or more plans, each confirmed by a person as `agreed: { at, words }`) and `gates` (the
+  gates designed with a person, removals proposed before additions).
+- `gates.yaml` version 2: `areas` (name → path globs) and, per gate, `areas` and `on` (stages).
+  `run-gates.sh` runs only the gates of the areas a change touches; a gate without areas always runs, and a
+  change to `gates.yaml` or the script runs them all. `install` proposes areas (workspace packages, top-level
+  directories, documents); `config gates --define-area`, `--area` and `--on` set them without a screen.
+- `profile: light | full` in `bindings.yaml`, asked at install (`--profile`) and changed with `config`. light
+  keeps the skill bodies; full adds each skill's `references/`, the role files and the `rs-*` agents.
+- AGENTS.md blocks `delegation` (now the first block; its first line says a personal
+  `.loctx/delegation.local.md` wins), `people` (what a person does) and the rewritten `layout`.
+- Deny rules for merging and releasing: `gh pr merge`, `git push` to the default branch (read at install into
+  `install.yaml`'s `default_branch`), `npm publish`, `pnpm publish`, `yarn publish`, `yarn npm publish`,
+  `bun publish`, `gh release create`, `gh workflow run`, and tag pushes (`--tags`, `--follow-tags`, a
+  `refs/tags/` refspec). A work branch push is still allowed.
+- `reins update` moves a 0.3 install to 0.4: it deletes the `roadmap`, `test` and `merge` skills (one that
+  differs from what 0.3 shipped is kept and listed, with exit 1; a terminal asks, `--force` deletes it),
+  replaces the AGENTS.md blocks, removes `audit.required`, writes `profile: full` when there are `rs-*` agents
+  and `light` otherwise, changes `gates.yaml` to version 2 without areas (the gates run as before), and leaves
+  a `<!-- reins:reset pending -->` note with a to-do list for the `onboard` skill. `.agents/intent/`,
+  `.agents/audit/`, knowledge and `.loctx/` are not touched.
+
+### Changed
+- Skills are picked by their description; the "next skill" chain is gone. `release`, `audit` and `retro`
+  start only when a person asks.
+- The first review is required and looks at correctness only; only an Important finding blocks the merge,
+  and a fix is reviewed again (its diff, once) only when it cannot be proven mechanically.
+- The audit is optional, started by a person, and looks at risk only. The auditor's model stays as the
+  recommended one.
+- Intents are local notes in `.loctx/intent/`; specs and plans are committed in `.agents/spec/<NNN>_<slug>/`.
+- The deployer pushes and opens pull requests only; no setting hands the merge to an agent.
+
+### Removed
+- The skills `roadmap`, `test` and `merge`.
+- The AGENTS.md blocks `settings`, `flow`, `records` and `stops`.
+- `audit.required`, the two mandatory audits, quoted approvals (`approvals`, `waivers`, `rev`), work units
+  `W-n` and the adjustment record `A-n`.
+
 ## [0.3.4] — 2026-11-25
 
 Stable: 2026-11-25 (the rc.2 commit, unchanged). rc.2: 2026-11-21 (lefthook and pre-commit configs that already run the gate script, found applying rc.1 to real projects). rc.1: 2026-11-20 (intent 024). Gate discovery and refresh fitted to real projects (croffle, allot, pipit-hub), the gate script reading `gates.yaml`, `update`'s changelog under version headings, force push with lease decided per person in `.claude/settings.local.json`, and the skill sentences of the 0.3.3 retro. Origin: the maintainer's reports of 2026-11-17 and 2026-11-18, the 0.3.3 retro (H-1, H-2, H-3, H-5, H-7, H-9, H-10) and the 0.3.2 retro (H2).

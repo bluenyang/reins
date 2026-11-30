@@ -46,11 +46,21 @@ function removeEmptyDirs(dir: string): void {
   if (readdirSync(dir).length === 0) rmdirSync(dir);
 }
 
-/** Intent 000 (draft) whose plan lists the migrated work — only when this run moved work and none exists. */
-function writeMigratedIntent(root: string, moves: MigrateResult['moves']): string | null {
+/**
+ * A local intent note (design §4) that lists the migrated work — only when this run moved work and no such
+ * note exists. It is an idea, not a plan: the person decides what of it becomes a spec.
+ */
+function writeMigratedIntent(
+  root: string,
+  moves: MigrateResult['moves'],
+  now: Date = new Date(),
+): string | null {
   const made = moves.filter((m) => m.result === 'converted');
-  const dir = join(root, '.agents/intent');
-  if (made.length === 0 || (existsSync(dir) && readdirSync(dir).some((e) => e.startsWith('000_'))))
+  const dir = join(root, '.loctx/intent');
+  if (
+    made.length === 0 ||
+    (existsSync(dir) && readdirSync(dir).some((e) => e.endsWith('_migrated.md')))
+  )
     return null;
   let version = '0.0.0';
   try {
@@ -72,24 +82,17 @@ function writeMigratedIntent(root: string, moves: MigrateResult['moves']): strin
     .join('\n');
   const text = body
     .replace(
-      /## 문제\n—/,
+      /## 아이디어\n—/,
       () =>
-        '## 문제\nOpen work items that `reins migrate` moved out of `.ai/work/`. The PM plans them again: approve this intent, then write a spec whose work units cover them.',
+        `## 아이디어\nOpen work items that \`reins migrate\` moved out of \`.ai/work/\` (version ${version}). The person decides which of them become a spec.`,
     )
-    .replace(/## 계획\n—/, () => `## 계획\n${list}`);
-  const yaml = [
-    'id: "000"',
-    'slug: migrated',
-    `version: ${JSON.stringify(version)}`,
-    'status: draft',
-    'origin: user',
-    'approvals: []',
-    'supersedes: null',
-  ].join('\n');
-  const out = join(dir, '000_migrated/intent.md');
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, `---\n${yaml}\n---\n${text}`);
-  return '.agents/intent/000_migrated/intent.md written as a draft whose plan lists the migrated work — the user approves it before any of it starts';
+    .replace(/## 무엇을, 어떻게, 결국 어떻게 되어야 하나\n—/, (h) => `${h.slice(0, -1)}${list}`);
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const yaml = ['slug: migrated', `date: ${JSON.stringify(date)}`, 'status: idea'].join('\n');
+  const rel = `.loctx/intent/${date}_migrated.md`;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, rel), `---\n${yaml}\n---\n${text}`);
+  return `${rel} written as an idea that lists the migrated work — the person decides which of it becomes a spec`;
 }
 
 /** `reins migrate` (design §7): install, move the old workspace, set AGENTS.md aside for the PM to reconcile. Idempotent. */
@@ -176,7 +179,7 @@ export async function runMigrate(o: MigrateOptions): Promise<MigrateResult> {
   }
   if (!o.dryRun) removeEmptyDirs(join(root, '.ai'));
   if (!o.dryRun) {
-    const made = writeMigratedIntent(root, res.moves);
+    const made = writeMigratedIntent(root, res.moves, o.now);
     if (made) res.report.push(made);
   }
 

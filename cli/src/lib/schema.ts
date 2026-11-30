@@ -81,11 +81,16 @@ export function validateFile(
 /** Which schema a file belongs to, from where it lives. */
 export function schemaFor(rel: string): { schema: string; whole: boolean } | null {
   const name = basename(rel);
-  if (/(^|\/)intent\/[^/]+\/intent\.md$/.test(rel) || rel.endsWith('templates/intent.md'))
+  // 0.4 (design §4): intents are local notes, specs and plans live under .agents/spec/<NNN>_<slug>/;
+  // the records of 0.3 under .agents/intent/ are reference material and match no schema
+  if (/(^|\/)\.loctx\/intent\/[^/]+\.md$/.test(rel) || rel.endsWith('templates/intent.md'))
     return { schema: 'intent', whole: false };
-  if (/(^|\/)intent\/[^/]+\/spec\.md$/.test(rel) || rel.endsWith('templates/spec.md'))
+  if (/(^|\/)\.agents\/spec\/[^/]+\/spec\.md$/.test(rel) || rel.endsWith('templates/spec.md'))
     return { schema: 'spec', whole: false };
-  if (/(^|\/)intent\/[^/]+\/plan\.md$/.test(rel) || rel.endsWith('templates/plan.md'))
+  if (
+    /(^|\/)\.agents\/spec\/[^/]+\/plan(-\d+)?\.md$/.test(rel) ||
+    rel.endsWith('templates/plan.md')
+  )
     return { schema: 'plan', whole: false };
   if (/(^|\/)\.loctx\/ticket\/[^/]+\.md$/.test(rel) || rel.endsWith('templates/ticket.md'))
     return { schema: 'ticket', whole: false };

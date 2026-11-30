@@ -63,7 +63,7 @@ npx @bluenyang/reins install
 
 설치한 뒤에는 평소처럼 에이전트와 이야기하면 됩니다. 말이 스킬의 설명과 맞으면 에이전트가 그 스킬을 고릅니다. 직접 부를 수도 있습니다. 예를 들어 Claude Code에서는 `/intent`입니다.
 
-Claude Code, Codex, Antigravity(`agy`), Cursor Agent는 모두 `AGENTS.md`와 `.agents/skills/`의 스킬을 읽습니다(2026-11-30에 도구마다 확인). 그래서 어느 것이든 메인 에이전트가 될 수 있고, 위임 표의 실행 줄로 역할을 맡길 수도 있습니다. Claude Code에는 `rs-*` 서브에이전트와 `.claude/settings.json`의 deny 규칙이 더해집니다. 다른 도구에서는 머지와 배포를 `AGENTS.md`와 스킬의 글로만 막습니다.
+Codex, Antigravity(`agy`), Cursor Agent도 Claude Code처럼 `.agents/skills/`의 스킬을 자기 스킬로 봅니다(2026-11-30에 도구마다 확인). 위임 표의 실행 줄로 역할을 맡길 수도 있습니다. reins가 Claude Code에만 써 주는 것은 `.claude/settings.json`의 deny 규칙과, full판의 `rs-*` 서브에이전트입니다. 다른 도구에서는 머지와 배포를 `AGENTS.md`와 스킬의 글로만 막습니다.
 
 | 이렇게 말하면 | 스킬 | 나오는 것 |
 |---|---|---|

@@ -1,12 +1,16 @@
 ---
 name: onboard
-description: Handles a pending reins marker in AGENTS.md — onboarding after install or migrate, reconcile, mode-changed, tidy, or reset after an update to 0.4 — by reading the project, asking the person only what the files cannot tell, and writing or sorting the project sections. Use when AGENTS.md shows a reins marker comment set to pending; do it before other work.
+description: Handles a pending reins marker in AGENTS.md — onboarding after install or migrate, reconcile, mode-changed, tidy, or reset after an update to 0.4 — by reading the project, asking the person only what the files cannot tell, and writing or sorting the project sections. Use when AGENTS.md shows a reins marker comment set to pending. Onboarding and reconcile come before other work; tidy and reset are offered first but never block what the person asks for.
 ---
 
 # onboard
 
 reins never edits the project sections of AGENTS.md (everything outside the `reins:` blocks). It leaves a
 marker and a to-do list; you handle them with the person, then set the marker to `done`.
+
+Onboarding and reconcile come first, because the project sections are missing or in conflict. Tidy and
+reset are clean-ups: offer them at the start, and when the person asks for other work, do that work and
+mention once that the clean-up is pending.
 
 ## Sorting the project sections
 Go through the project sections (and CLAUDE.md, and `.agents/AGENTS.previous.md` if it exists — reference

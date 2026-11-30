@@ -1,3 +1,4 @@
+# The publish job pins the oldest major of each action that runs on node24 (fewest behaviour changes); ci.yml uses the latest.
 # Publish @bluenyang/reins to npm (trusted publishing — no token; npm trusts this file by name).
 #
 # Trigger: Actions → "publish" → Run workflow
@@ -49,14 +50,14 @@ jobs:
     name: publish
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5 # node24; v6 moved the persisted credentials, and this job pushes the release commit and tag
         with:
           fetch-depth: 0
           # the release commit and tag are pushed with a deploy key so a default-branch ruleset can
           # require PRs and list deploy keys as its only bypass; an unset secret falls back to the token
           ssh-key: ${{ secrets.PUBLISH_DEPLOY_KEY }}
-      - uses: pnpm/action-setup@v4 # version from package.json#packageManager
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5 # version from package.json#packageManager
+      - uses: actions/setup-node@v5 # node24; v7 drops the placeholder NODE_AUTH_TOKEN, so it waits until a publish has run with it
         with:
           node-version: 24
           cache: pnpm

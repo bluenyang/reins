@@ -1,7 +1,6 @@
 # AGENTS.md
 
-<!-- reins:reset pending -->
-> **Reset to 0.4 — offer this at the start of the next conversation.** It does not block other work: if the person asks for something else, do that and mention once that this is pending. reins moved this repository from the 0.3 flow to 0.4: skills picked by their description instead of a fixed flow, and a person who confirms the plan, checks the completion report, merges and releases. Run the `onboard` skill and go through these with the person: (1) old flow wording left in the project sections (stages in a fixed order, approvals, waivers, two audits, work units) — propose what to drop or rewrite; (2) whether to split `.loctx/ROADMAP.local.md` into notes under `.loctx/intent/`; (3) whether to split the gates into areas (the `gates` skill, or `reins config gates`); (4) the profile in `.agents/harness/bindings.yaml` is `full`, which keeps how the harness worked — confirm it; `reins config` changes it; (5) the records up to 0.3 (`.agents/intent/`, `.agents/audit/`) are reference material, not current rules; a spec in progress can be continued. Then change the marker above to `<!-- reins:reset done -->`.
+<!-- reins:reset done -->
 
 <!-- reins:tidy done -->
 
@@ -60,7 +59,7 @@ Routine review takes one reviewer; `pl/discussion` and `advisor/committee` (ever
 > The blocks marked `reins:begin … reins:end` are written by reins from `.agents/harness/`. A person changes them with `reins config` or `reins update` in a terminal; do not edit them by hand. Everything outside the blocks belongs to the project, and nothing in this repository runs reins while you work.
 <!-- reins:end notice -->
 
-Working agreement for AI agents on `reins`. The `reins:` blocks below hold the flow, the delegation and the stops; this part holds what is particular to this repository.
+Working agreement for AI agents on `reins`. The `reins:` blocks above hold the delegation table, what people do and the layout; this part holds what is particular to this repository.
 
 ## Project
 
@@ -74,14 +73,15 @@ the project can follow them. reins is never called while a project works.
   reins, that works without reins and without a network once installed. This repository runs that harness itself
   and is its first user.
 - What is released, what is planned and what is only an idea is not written here: `docs/ROADMAP.md` (settled),
-  `.loctx/ROADMAP.local.md` (ideas), `CHANGELOG.md` (released). Why things were decided: `docs/conversation/`.
+  `.loctx/intent/` (ideas, one note each), `CHANGELOG.md` (released). Why things were decided: `docs/conversation/`.
 - The design document is the reference. If an implementation needs to differ, change `docs/design.ko.md`
   (and the English edition) **in the same commit** before the code.
 
 ### Stack and commands
 
 - Node ≥ 22, pnpm, TypeScript (ESM). Lint/format: oxlint, oxfmt. Tests: vitest. Hooks: husky (`.husky/pre-commit`
-  and `pre-push` call the gate script `.agents/harness/run-gates.sh`, which runs `pnpm check` and keeps its log).
+  and `pre-push` call the gate script `.agents/harness/run-gates.sh`, which runs the gates of the areas a change
+  touches — lint, format and types at pre-commit, tests and build at pre-push — and keeps its log; CI runs them all).
 - `pnpm check` — lint, format check, typecheck, tests. Run before reporting done.
 - `pnpm build` — `cli/src` → `cli/dist` (the `reins` bin).
 - Running reins on this repository: use an installed copy (`npm i -g @bluenyang/reins@<version>`, then `reins …`).
@@ -102,8 +102,6 @@ the project can follow them. reins is never called while a project works.
 - What ships (the CLI, generators and build output) is TypeScript and never needs Python (R65). Development, test,
   verification and editing scripts may use Python; do not block Python itself — target repositories may be Python
   projects.
-- Run a merge as a command of its own: Claude Code's auto mode refuses a merge chained with other commands. (Which PR
-  a merge instruction means is in the `merge` skill.)
 
 ## Conventions (this repository)
 
@@ -118,5 +116,5 @@ the project can follow them. reins is never called while a project works.
 
 ## Language
 
-`AGENTS.md`, code, commits, `.agents/` sources: English. Documents the user reads (`intent/`, `.loctx/`,
-`docs/*.ko.md`): Korean. (The `language` block is not placed because this section exists; it says the same.)
+`AGENTS.md`, code, commits, `.agents/` sources: English. Documents the user reads (`.loctx/` with its intents,
+`.agents/spec/` specs and plans, `docs/*.ko.md`): Korean. (The `language` block is not placed because this section exists; it says the same.)

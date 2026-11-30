@@ -244,22 +244,25 @@ describe('the gate script keeps the output of the project gates (021 S-9, S-10)'
   });
 });
 
-describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () => {
-  const yaml = (extra = '') =>
-    `schema: reins/gates@1\ngates:\n  check: { cmd: pnpm check }\n  slow: { cmd: pnpm e2e, optional: true }\n  build: { cmd: "pnpm build" }\n${extra}order: [build, check, slow]\n`;
-  const say = (w: string) => `node -e "console.log('${w}')"`;
-  /** Runs the script on this gates.yaml text; returns the run and the log of HEAD's tree. */
-  const runOn = (text: string) => {
-    const d = repo([], text);
-    const r = run(d, 'manual');
-    return { d, r, text: log(d, tree(d)) };
-  };
-  const ran = (t: string) =>
-    t
-      .split('\n')
-      .filter((l) => l.startsWith('$ '))
-      .map((l) => l.slice(2));
+const yaml = (extra = '') =>
+  `schema: reins/gates@1\ngates:\n  check: { cmd: pnpm check }\n  slow: { cmd: pnpm e2e, optional: true }\n  build: { cmd: "pnpm build" }\n${extra}order: [build, check, slow]\n`;
 
+const say = (w: string) => `node -e "console.log('${w}')"`;
+
+/** Runs the script on this gates.yaml text; returns the run and the log of HEAD's tree. */
+const runOn = (text: string) => {
+  const d = repo([], text);
+  const r = run(d, 'manual');
+  return { d, r, text: log(d, tree(d)) };
+};
+
+const ranCommands = (t: string) =>
+  t
+    .split('\n')
+    .filter((l) => l.startsWith('$ '))
+    .map((l) => l.slice(2));
+
+describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () => {
   it('requiredGates still reads any YAML (for install and the hook proposals)', () => {
     expect(requiredGates(yaml())).toEqual(['pnpm build', 'pnpm check']);
     expect(requiredGates(undefined)).toEqual([]);
@@ -301,10 +304,10 @@ describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () =
       ].join('\n'),
     );
     expect(r.status, r.stderr).toBe(0);
-    expect(ran(text)).toEqual([say('c'), say('d'), say('a')]);
+    expect(ranCommands(text)).toEqual([say('c'), say('d'), say('a')]);
     // without order: the order of gates
     const two = runOn(`gates:\n  x:\n    cmd: ${say('x')}\n  y:\n    cmd: ${say('y')}\n`);
-    expect(ran(two.text)).toEqual([say('x'), say('y')]);
+    expect(ranCommands(two.text)).toEqual([say('x'), say('y')]);
   });
 
   it('reads plain, single- and double-quoted values, comments, CRLF and shell syntax in cmd', () => {
@@ -328,7 +331,7 @@ describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () =
       expect(text).toContain('dq');
       expect(text).toContain('env1');
       expect(text).toContain('# kept');
-      expect(ran(text)[2]).toBe(`node -e "console.log('dq')" # not a comment`);
+      expect(ranCommands(text)[2]).toBe(`node -e "console.log('dq')" # not a comment`);
     }
   });
 
@@ -374,7 +377,7 @@ describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () =
     // an empty order present runs nothing, as requiredGates reads it (review 2)
     const none = runOn(`gates:\n  a:\n    cmd: ${say('SHOULD_NOT_RUN')}\norder: []\n`);
     expect(none.r.status).toBe(0);
-    expect(ran(none.text)).toEqual([]);
+    expect(ranCommands(none.text)).toEqual([]);
     expect(none.text).toContain('no required gate');
     expect(requiredGates(`gates:\n  a:\n    cmd: x\norder: []\n`)).toEqual([]);
   });
@@ -421,9 +424,46 @@ describe('the script reads gates.yaml when it runs (024 S-15–S-17, V-6)', () =
   });
 });
 
+const sayRan = (w: string) => `node -e "console.log('ran ${w}')"`;
+
+/** The last run in the log of `t`: the gates that ran, the gates skipped with why, the changed line. */
+const lastRun = (d: string, t = tree(d)) => {
+  const text = log(d, t);
+  const lines = text.slice(text.lastIndexOf('\n== ') + 1).split('\n');
+  return {
+    ran: lines.filter((l) => l.startsWith('run ')).map((l) => l.slice(4, l.indexOf(':'))),
+    skipped: Object.fromEntries(
+      lines
+        .filter((l) => l.startsWith('skip '))
+        .map((l) => [l.slice(5, l.indexOf(':')), l.slice(l.indexOf(':') + 2)]),
+    ),
+    changed: lines.find((l) => l.startsWith('changed: ')) ?? '',
+    out: lines.filter((l) => l.startsWith('ran ')),
+    text: lines.join('\n'),
+  };
+};
+
+/** Runs the gate script at pre-push with these push lines on stdin. */
+const push = (d: string, lines: string[]) =>
+  spawnSync('sh', [GATE_SCRIPT, 'pre-push'], {
+    cwd: d,
+    input: lines.map((l) => `${l}\n`).join(''),
+    encoding: 'utf8',
+  });
+
+const commitFiles = (d: string, files: Record<string, string>) => {
+  for (const [f, body] of Object.entries(files)) {
+    mkdirSync(join(d, f, '..'), { recursive: true });
+    writeFileSync(join(d, f), body);
+  }
+  git(d, 'add', '-A');
+  const c = commit(d, '-m', Object.keys(files).join(' '));
+  expect(c.status, c.stderr).toBe(0);
+  return lastRun(d);
+};
+
 /** Spec 025 R-5, D-1, D-2 (plan 1): gates by area and stage; the list of gates that ran is asserted. */
 describe('gates by area (spec 025 D-1, D-2)', () => {
-  const say = (w: string) => `node -e "console.log('ran ${w}')"`;
   /** gates.yaml 2: an always gate, one per area, one only at pre-push, one optional. */
   const V2 = [
     'schema: reins/gates@2',
@@ -438,24 +478,24 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
     "    - 'my notes/**'",
     'gates:',
     '  always:',
-    `    cmd: ${say('always')}`,
+    `    cmd: ${sayRan('always')}`,
     '  lint:',
-    `    cmd: ${say('lint')}`,
+    `    cmd: ${sayRan('lint')}`,
     '    areas:',
     '      - cli',
     '  docs:',
-    `    cmd: ${say('docs')}`,
+    `    cmd: ${sayRan('docs')}`,
     '    areas:',
     '    - docs',
     '    - notes',
     '  build:',
-    `    cmd: ${say('build')}`,
+    `    cmd: ${sayRan('build')}`,
     '    areas:',
     '      - cli',
     '    on:',
     '      - pre-push',
     '  slow:',
-    `    cmd: ${say('slow')}`,
+    `    cmd: ${sayRan('slow')}`,
     '    optional: true',
     'order:',
     '  - always',
@@ -477,32 +517,6 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
     git(d, 'add', '-A');
     git(d, 'commit', '-q', '--no-verify', '-m', 'files');
     return d;
-  };
-  /** The last run in the log of `t`: the gates that ran, the gates skipped with why, the changed line. */
-  const lastRun = (d: string, t = tree(d)) => {
-    const text = log(d, t);
-    const lines = text.slice(text.lastIndexOf('\n== ') + 1).split('\n');
-    return {
-      ran: lines.filter((l) => l.startsWith('run ')).map((l) => l.slice(4, l.indexOf(':'))),
-      skipped: Object.fromEntries(
-        lines
-          .filter((l) => l.startsWith('skip '))
-          .map((l) => [l.slice(5, l.indexOf(':')), l.slice(l.indexOf(':') + 2)]),
-      ),
-      changed: lines.find((l) => l.startsWith('changed: ')) ?? '',
-      out: lines.filter((l) => l.startsWith('ran ')),
-      text: lines.join('\n'),
-    };
-  };
-  const commitFiles = (d: string, files: Record<string, string>) => {
-    for (const [f, body] of Object.entries(files)) {
-      mkdirSync(join(d, f, '..'), { recursive: true });
-      writeFileSync(join(d, f), body);
-    }
-    git(d, 'add', '-A');
-    const c = commit(d, '-m', Object.keys(files).join(' '));
-    expect(c.status, c.stderr).toBe(0);
-    return lastRun(d);
   };
 
   it('pre-commit: a docs-only commit runs the always gate and docs; lint is skipped with why', () => {
@@ -574,7 +588,7 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
   });
 
   it('a schema 1 gates.yaml runs every required gate at every stage, as before', () => {
-    const d = repo([say('one'), say('two')]);
+    const d = repo([sayRan('one'), sayRan('two')]);
     writeFileSync(join(d, 'docs.md'), 'x\n');
     git(d, 'add', '-A');
     expect(commit(d, '-m', 'docs').status).toBe(0);
@@ -601,12 +615,6 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
 
   /** Push lines as git writes them to the pre-push hook. */
   const ZERO = '0'.repeat(40);
-  const push = (d: string, lines: string[]) =>
-    spawnSync('sh', [GATE_SCRIPT, 'pre-push'], {
-      cwd: d,
-      input: lines.map((l) => `${l}\n`).join(''),
-      encoding: 'utf8',
-    });
 
   it('pre-push: the files between the remote and the local commit; a deletion pushes none', () => {
     const d = repo2();
@@ -672,7 +680,7 @@ describe('gates by area (spec 025 D-1, D-2)', () => {
     git(d, 'commit', '-q', '--no-verify', '-am', 'cli');
     // a gate that reads the hook stdin, as before
     const text = read(d, GATES).replace(
-      `    cmd: ${say('build')}`,
+      `    cmd: ${sayRan('build')}`,
       `    cmd: node -e "process.stdin.pipe(process.stdout)"`,
     );
     writeFileSync(join(d, GATES), text);

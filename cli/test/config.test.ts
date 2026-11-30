@@ -132,7 +132,7 @@ describe('Prompter (C-1)', () => {
     const pkg = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as {
       dependencies: Record<string, string>;
     };
-    expect(Object.keys(pkg.dependencies).sort()).toEqual([
+    expect(Object.keys(pkg.dependencies).toSorted()).toEqual([
       '@clack/prompts',
       'ajv',
       'commander',
@@ -468,15 +468,16 @@ describe('reins config bindings (flags)', () => {
   });
 });
 
+const withDefault = (d: string, rel: string) => {
+  const p = join(d, rel);
+  mkdirSync(join(p, '..'), { recursive: true });
+  const cur = existsSync(p) ? readFileSync(p, 'utf8') : 'schema: reins/bindings@2\n';
+  writeFileSync(p, `${cur}default: { vendor: claude, model: claude-fable-5-1 }\n`);
+};
+
 describe('the PM is the model in the conversation (022 S-27..S-27b, V-9)', () => {
   const TEAM = '.agents/harness/bindings.yaml';
   const LOCAL = '.loctx/bindings.local.yaml';
-  const withDefault = (d: string, rel: string) => {
-    const p = join(d, rel);
-    mkdirSync(join(p, '..'), { recursive: true });
-    const cur = existsSync(p) ? readFileSync(p, 'utf8') : 'schema: reins/bindings@2\n';
-    writeFileSync(p, `${cur}default: { vendor: claude, model: claude-fable-5-1 }\n`);
-  };
 
   it('a new install names no PM model, in the file or in AGENTS.md', async () => {
     const d = await repo();
@@ -560,12 +561,13 @@ describe('the PM is the model in the conversation (022 S-27..S-27b, V-9)', () =>
   });
 });
 
+/** everything the team commits: a personal write must leave it as it is */
+const teamFiles = (d: string) =>
+  Object.fromEntries(Object.entries(snapshot(d)).filter(([k]) => !k.startsWith('.loctx/')));
+
 describe('the personal delegation table (020 V-1)', () => {
   const LD = '.loctx/delegation.local.md';
   const table = (d: string) => readFileSync(join(d, LD), 'utf8');
-  /** everything the team commits: a personal write must leave it as it is */
-  const teamFiles = (d: string) =>
-    Object.fromEntries(Object.entries(snapshot(d)).filter(([k]) => !k.startsWith('.loctx/')));
 
   it('(a) no personal settings: no table; (g) the delegation section points to it first', async () => {
     const d = await repo();
@@ -675,6 +677,13 @@ describe('the personal delegation table (020 V-1)', () => {
   });
 });
 
+const multi = (d: string) =>
+  configureBindings({
+    cwd: d,
+    mode: 'multi',
+    set: ['implementer=claude-sonnet-5-5', 'pl.code-reviewer=openai:gpt-6.1-sol'],
+  });
+
 describe('fallback models through config (021 S-18, V-7)', () => {
   const TEAM = '.agents/harness/bindings.yaml';
   const LOCAL = '.loctx/bindings.local.yaml';
@@ -686,12 +695,6 @@ describe('fallback models through config (021 S-18, V-7)', () => {
       >;
     };
   const terra = { vendor: 'openai', model: 'gpt-6.1-terra' };
-  const multi = (d: string) =>
-    configureBindings({
-      cwd: d,
-      mode: 'multi',
-      set: ['implementer=claude-sonnet-5-5', 'pl.code-reviewer=openai:gpt-6.1-sol'],
-    });
 
   it('(e) --fallback sets one on a group and on a role, and none clears it; the table follows', async () => {
     const d = await repo();
@@ -901,10 +904,10 @@ describe('fallback models through config (021 S-18, V-7)', () => {
   });
 });
 
-describe('the models screen shows the file of its scope (023 S-22, S-23, V-11, V-12)', () => {
-  const plannerLine = (labels: string[] | undefined) =>
-    (labels ?? []).find((l) => l.startsWith('planner')) ?? '';
+const plannerLine = (labels: string[] | undefined) =>
+  (labels ?? []).find((l) => l.startsWith('planner')) ?? '';
 
+describe('the models screen shows the file of its scope (023 S-22, S-23, V-11, V-12)', () => {
   it('local shows the effective settings marked (local); project shows the team file', async () => {
     const d = await repo();
     await configureBindings({ cwd: d, mode: 'multi', set: ['planner=claude:claude-opus-5-5'] });

@@ -45,6 +45,13 @@ const multi = (d: string, groups: string, profile: 'light' | 'full' = 'full'): v
     `schema: reins/bindings@2\nmode: multi\nprofile: ${profile}\ndefault: { vendor: claude, model: claude-opus-5-5 }\ngroups:\n${groups}`,
   );
 
+/** Bindings with only an auditor group of this vendor and model. */
+const doc = (vendor: string, model: string): BindingsV2 => ({
+  schema: 'reins/bindings@2',
+  mode: 'multi',
+  groups: { auditor: { vendor, model } },
+});
+
 describe('Claude Code generator (design §6)', () => {
   it('single mode generates no agent file', async () => {
     const g = generateVendorFiles(await installed(['claude']));
@@ -61,11 +68,6 @@ describe('Claude Code generator (design §6)', () => {
     const tools = String(splitFrontmatter(file.content).data?.['disallowedTools']);
     for (const t of ['Edit', 'Write', 'NotebookEdit']) expect(tools).toContain(t);
     // another vendor's auditor: the call line asks for no write access
-    const doc = (vendor: string, model: string): BindingsV2 => ({
-      schema: 'reins/bindings@2',
-      mode: 'multi',
-      groups: { auditor: { vendor, model } },
-    });
     const openai = renderDelegation(doc('openai', 'gpt-6-astra'));
     expect(openai).toContain(
       '| auditor/auditor | openai gpt-6-astra | `codex exec -m gpt-6-astra -s read-only -` (task on stdin) |',

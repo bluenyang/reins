@@ -119,7 +119,7 @@ describe('0.4 skills (design §3-1, spec 025 R-1)', () => {
       'second audit',
       'audit.required',
       '진행 or 수정',
-    ].filter((p) => !listed.includes(p)))
+    ].filter((w) => !listed.includes(w)))
       expect(t, p).not.toContain(p);
   });
 

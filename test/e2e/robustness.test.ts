@@ -31,12 +31,13 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
+const run = (cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) =>
+  spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: 'utf8' });
+
 describe('robustness of the built cli', () => {
   it('outside a git repository, or without git on PATH, a command says so in one line and exits 2 (019 ST-8)', () => {
     const plain = mkdtempSync(join(tmpdir(), 'reins-nogit-'));
     dirs.push(plain);
-    const run = (cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) =>
-      spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: 'utf8' });
     // a folder that is no repository (the GIT_CEILING_DIRECTORIES keeps git from finding one above it)
     const env = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() };
     for (const args of [

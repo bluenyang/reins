@@ -40,6 +40,105 @@ const claude = () =>
     detected: name === 'claude',
   }));
 
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+/** An install pinned to `version`, with the project's own section and AGENTS.md changed by `edit`. */
+async function installedAt(version: string, edit: (agents: string) => string): Promise<string> {
+  const d = mkdtempSync(join(tmpdir(), 'reins-tidy-'));
+  execFileSync('git', ['init', '-q'], { cwd: d });
+  writeFileSync(join(d, 'package.json'), '{}');
+  await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
+  const pin = join(d, '.agents/harness/install.yaml');
+  writeFileSync(pin, readFileSync(pin, 'utf8').replace(/version: .*/, `version: ${version}`));
+  const a = join(d, 'AGENTS.md');
+  writeFileSync(a, edit(`${readFileSync(a, 'utf8')}\n## Project\n\nShipping 1.2 this week.\n`));
+  return d;
+}
+
+const agentsMd = (d: string) => readFileSync(join(d, 'AGENTS.md'), 'utf8');
+
+const onboarded = (a: string) =>
+  a.replace(
+    /<!-- reins:onboarding pending -->\n> \*\*Onboarding[^\n]*\n/,
+    '<!-- reins:onboarding done -->\n',
+  );
+
+const runYes = (d: string) => runUpdate({ cwd: d, detectVendors: claude, yes: true });
+
+// every 0.3 pin also gets the 0.4 reset note (design §7); these tests are about the guide note
+const withoutReset = (a: string) => a.replace(`\n${resetNote('light')}\n`, '');
+
+async function installedWithHook(preCommit?: string): Promise<string> {
+  const d = mkdtempSync(join(tmpdir(), 'reins-up-'));
+  execFileSync('git', ['init', '-q'], { cwd: d });
+  writeFileSync(join(d, 'package.json'), JSON.stringify({ scripts: { check: 'node -e 0' } }));
+  mkdirSync(join(d, '.husky'));
+  await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
+  if (preCommit !== undefined) writeFileSync(join(d, '.husky/pre-commit'), preCommit);
+  return d;
+}
+
+const preCommitHook = (d: string) => readFileSync(join(d, '.husky/pre-commit'), 'utf8');
+
+const putFile = (d: string, p: string, c: string) => {
+  mkdirSync(join(d, p, '..'), { recursive: true });
+  writeFileSync(join(d, p), c);
+};
+
+const runWith = (d: string, o: { force?: boolean; dryRun?: boolean } = {}) =>
+  runUpdate({ cwd: d, detectVendors: claude, yes: !o.dryRun, ...o });
+
+const read = (d: string, p: string) => readFileSync(join(d, p), 'utf8');
+
+async function oldInstall(): Promise<string> {
+  const d = mkdtempSync(join(tmpdir(), 'reins-up02-'));
+  execFileSync('git', ['init', '-q'], { cwd: d });
+  writeFileSync(join(d, 'package.json'), '{}');
+  await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
+  const put = (p: string, c: string) => {
+    mkdirSync(join(d, p, '..'), { recursive: true });
+    writeFileSync(join(d, p), c);
+  };
+  // what 0.2.0 left behind
+  put(
+    '.agents/harness/bindings.yaml',
+    'schema: reins/bindings@1\nmode: auto\nvendors:\n  claude: { cli: claude, available: true }\nroles:\n  pm: { vendor: claude, model: claude-fable-5-1 }\n  code-review: { vendor: openai, model: gpt-6.1-sol }\nescalation: [pl, pm, advisor, user]\n',
+  );
+  put('.agents/harness/policy/stops.yaml', 'stops: []\n');
+  put('.agents/skills/reins-loop/SKILL.md', '---\nname: reins-loop\n---\n');
+  put('.agents/SKILLS.md', '# Skills\n');
+  put('.claude/agents/reins-pm.md', 'old\n');
+  put(
+    '.husky/pre-commit',
+    'echo mine\n# reins:begin hooks\nnpx @bluenyang/reins check --stage pre-commit\n# reins:end hooks\n',
+  );
+  put(
+    '.claude/settings.json',
+    JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            hooks: [
+              { command: 'npx -y @bluenyang/reins@0.2.0 hook pre-tool-use' },
+              { command: 'echo same-matcher' },
+            ],
+          },
+          { hooks: [{ command: 'echo mine' }] },
+        ],
+      },
+    }),
+  );
+  put('.loctx/bus/x.request.yaml', 'a: 1\n');
+  put('.loctx/journal.jsonl', '{}\n');
+  put('.loctx/history/keep.md', 'keep\n');
+  put('.loctx/bindings.local.yaml', 'schema: reins/bindings-local@1\nvendors: {}\n');
+  put(
+    'AGENTS.md',
+    '# AGENTS.md\n\nMy rules.\n\n<!-- reins:begin workflow v=0.1.0 -->\n## Workflow\n- reins status\n<!-- reins:end workflow -->\n',
+  );
+  return d;
+}
+
 describe('reins update', () => {
   it('compares versions and slices the changelog', () => {
     expect(newer('0.2.0', '0.1.9')).toBe(true);
@@ -164,28 +263,6 @@ describe('reins update', () => {
 
   describe('the AGENTS.md guide note for installs made before it (022 S-20..S-20b, V-5)', () => {
     const TIDY = '<!-- reins:tidy pending -->';
-    const count = (text: string, part: string) => text.split(part).length - 1;
-    /** An install pinned to `version`, with the project's own section and AGENTS.md changed by `edit`. */
-    async function installed(version: string, edit: (agents: string) => string): Promise<string> {
-      const d = mkdtempSync(join(tmpdir(), 'reins-tidy-'));
-      execFileSync('git', ['init', '-q'], { cwd: d });
-      writeFileSync(join(d, 'package.json'), '{}');
-      await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
-      const pin = join(d, '.agents/harness/install.yaml');
-      writeFileSync(pin, readFileSync(pin, 'utf8').replace(/version: .*/, `version: ${version}`));
-      const a = join(d, 'AGENTS.md');
-      writeFileSync(a, edit(`${readFileSync(a, 'utf8')}\n## Project\n\nShipping 1.2 this week.\n`));
-      return d;
-    }
-    const agents = (d: string) => readFileSync(join(d, 'AGENTS.md'), 'utf8');
-    const onboarded = (a: string) =>
-      a.replace(
-        /<!-- reins:onboarding pending -->\n> \*\*Onboarding[^\n]*\n/,
-        '<!-- reins:onboarding done -->\n',
-      );
-    const run = (d: string) => runUpdate({ cwd: d, detectVendors: claude, yes: true });
-    // every 0.3 pin also gets the 0.4 reset note (design §7); these tests are about the guide note
-    const withoutReset = (a: string) => a.replace(`\n${resetNote('light')}\n`, '');
 
     it('which versions are from before the guide', () => {
       for (const v of ['0.3.0', '0.3.1', '0.3.0-rc.4', '0.3.1-rc.2'])
@@ -195,11 +272,11 @@ describe('reins update', () => {
     });
 
     it('a 0.3.1 install gets the note once, and its own text is left as it was', async () => {
-      const d = await installed('0.3.1', onboarded);
-      const before = agents(d);
+      const d = await installedAt('0.3.1', onboarded);
+      const before = agentsMd(d);
       expect(before).not.toContain('reins:tidy');
-      const r = await run(d);
-      const after = agents(d);
+      const r = await runYes(d);
+      const after = agentsMd(d);
       expect(count(after, TIDY)).toBe(1);
       // nothing but the note was added: the project's section is byte for byte what it was
       expect(withoutReset(after).replace(`\n${tidyNote()}\n`, '')).toBe(before);
@@ -207,47 +284,47 @@ describe('reins update', () => {
       expect(r.install?.notes.some((n) => n.includes('AGENTS.md guide'))).toBe(true);
       expect(existsSync(join(d, '.agents/harness/templates/agents-md-guide.md'))).toBe(true);
       // the pin moved on, so a second update adds nothing
-      await run(d);
-      expect(agents(d)).toBe(after);
+      await runYes(d);
+      expect(agentsMd(d)).toBe(after);
     });
 
     it('the dry run plans the same note and writes nothing', async () => {
-      const d = await installed('0.3.0', onboarded);
-      const before = agents(d);
+      const d = await installedAt('0.3.0', onboarded);
+      const before = agentsMd(d);
       const r = await runUpdate({ cwd: d, detectVendors: claude, dryRun: true });
-      expect(agents(d)).toBe(before);
+      expect(agentsMd(d)).toBe(before);
       expect(r.install?.applied?.changed).toContain('AGENTS.md');
     });
 
     it('no note when one is there already, done or pending', async () => {
       for (const state of ['done', 'pending']) {
-        const d = await installed('0.3.1', (a) =>
+        const d = await installedAt('0.3.1', (a) =>
           onboarded(a).replace('# AGENTS.md\n', `# AGENTS.md\n\n<!-- reins:tidy ${state} -->\n`),
         );
-        const before = agents(d);
-        await run(d);
-        expect(withoutReset(agents(d)), state).toBe(before);
+        const before = agentsMd(d);
+        await runYes(d);
+        expect(withoutReset(agentsMd(d)), state).toBe(before);
       }
     });
 
     it('no note while an onboarding or a reconcile is pending: that procedure follows the guide', async () => {
-      const fresh = await installed('0.3.1', (a) => a);
-      expect(agents(fresh)).toContain('<!-- reins:onboarding pending -->');
-      await run(fresh);
-      expect(agents(fresh)).not.toContain('reins:tidy');
-      const rec = await installed('0.3.1', (a) =>
+      const fresh = await installedAt('0.3.1', (a) => a);
+      expect(agentsMd(fresh)).toContain('<!-- reins:onboarding pending -->');
+      await runYes(fresh);
+      expect(agentsMd(fresh)).not.toContain('reins:tidy');
+      const rec = await installedAt('0.3.1', (a) =>
         onboarded(a).replace('# AGENTS.md\n', '# AGENTS.md\n\n<!-- reins:reconcile pending -->\n'),
       );
-      await run(rec);
-      expect(agents(rec)).not.toContain('reins:tidy');
+      await runYes(rec);
+      expect(agentsMd(rec)).not.toContain('reins:tidy');
     });
 
     it('an install already on 0.3.2 or later gets none', async () => {
-      const d = await installed('0.3.2', onboarded);
-      const before = agents(d);
-      await run(d);
-      expect(count(agents(d), '<!-- reins:reset pending -->')).toBe(1);
-      expect(withoutReset(agents(d))).toBe(before);
+      const d = await installedAt('0.3.2', onboarded);
+      const before = agentsMd(d);
+      await runYes(d);
+      expect(count(agentsMd(d), '<!-- reins:reset pending -->')).toBe(1);
+      expect(withoutReset(agentsMd(d))).toBe(before);
     });
 
     it('the onboarding and reconcile notes point at the guide', () => {
@@ -386,23 +463,13 @@ describe('reins update', () => {
 
   describe('hook blocks and the gate script (021 S-9, S-11)', () => {
     const LINE = 'sh .agents/harness/run-gates.sh pre-commit';
-    async function installed(hook?: string): Promise<string> {
-      const d = mkdtempSync(join(tmpdir(), 'reins-up-'));
-      execFileSync('git', ['init', '-q'], { cwd: d });
-      writeFileSync(join(d, 'package.json'), JSON.stringify({ scripts: { check: 'node -e 0' } }));
-      mkdirSync(join(d, '.husky'));
-      await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
-      if (hook !== undefined) writeFileSync(join(d, '.husky/pre-commit'), hook);
-      return d;
-    }
-    const hook = (d: string) => readFileSync(join(d, '.husky/pre-commit'), 'utf8');
 
     it('the block 0.3.0 wrote (the gate commands themselves) becomes the one line; what it held is shown', async () => {
-      const d = await installed(
+      const d = await installedWithHook(
         'echo mine\n# reins:begin hooks\nnpm run check\necho added-by-user\n# reins:end hooks\necho after\n',
       );
       const r = await runUpdate({ cwd: d, detectVendors: claude, yes: true });
-      expect(hook(d)).toBe(
+      expect(preCommitHook(d)).toBe(
         `echo mine\n# reins:begin hooks\n${LINE}\n# reins:end hooks\necho after\n`,
       );
       const note = r.install?.notes.find((n) => n.startsWith('.husky/pre-commit:'));
@@ -420,9 +487,9 @@ describe('reins update', () => {
     });
 
     it('a husky file without a block is not touched; the line is proposed', async () => {
-      const d = await installed('echo mine\n');
+      const d = await installedWithHook('echo mine\n');
       const r = await runUpdate({ cwd: d, detectVendors: claude, yes: true });
-      expect(hook(d)).toBe('echo mine\n');
+      expect(preCommitHook(d)).toBe('echo mine\n');
       expect(r.install?.notes.some((n) => n.startsWith('hook proposal (husky)'))).toBe(true);
       expect(formatUpdate(r, false)).toContain(
         '• hook proposal (husky): add `sh .agents/harness/run-gates.sh pre-commit`',
@@ -430,7 +497,7 @@ describe('reins update', () => {
     });
 
     it('update writes the script back, without touching gates.yaml, and the script reads it (024 S-15, S-18)', async () => {
-      const d = await installed();
+      const d = await installedWithHook();
       const gates = join(d, '.agents/harness/gates.yaml');
       const script = join(d, '.agents/harness/run-gates.sh');
       rmSync(script);
@@ -444,7 +511,7 @@ describe('reins update', () => {
     });
 
     it('the report names a settings.json it could not merge, and a hand-edited file once (021 S-32)', async () => {
-      const d = await installed();
+      const d = await installedWithHook();
       writeFileSync(join(d, '.claude/settings.json'), '{ broken');
       const script = join(d, '.agents/harness/run-gates.sh');
       writeFileSync(script, `${readFileSync(script, 'utf8')}echo mine\n`);
@@ -461,7 +528,7 @@ describe('reins update', () => {
     });
 
     it('a 0.3.3 script with the commands written in is replaced; gates.yaml is not a generated file (024 S-17, S-18, V-13)', async () => {
-      const d = await installed();
+      const d = await installedWithHook();
       const script = join(d, '.agents/harness/run-gates.sh');
       const old =
         "#!/bin/sh\n# generated by reins from .agents/harness/gates.yaml\nrun 'npm run check'\n";
@@ -479,7 +546,7 @@ describe('reins update', () => {
     });
 
     it('a script edited by hand is not overwritten without --force', async () => {
-      const d = await installed();
+      const d = await installedWithHook();
       const script = join(d, '.agents/harness/run-gates.sh');
       writeFileSync(script, `${readFileSync(script, 'utf8')}echo mine\n`);
       const r = await runUpdate({ cwd: d, detectVendors: claude, yes: true });
@@ -542,10 +609,6 @@ describe('reins update', () => {
       '.loctx/ROADMAP.local.md': '# ROADMAP (local)\n\n- 0.2 계획\n',
       '.loctx/history/0.3.0.md': '# history\n',
     };
-    const put = (d: string, p: string, c: string) => {
-      mkdirSync(join(d, p, '..'), { recursive: true });
-      writeFileSync(join(d, p), c);
-    };
     /** Every file of the tree but .git, with its content. */
     const tree = (d: string, rel = ''): Record<string, string> => {
       const out: Record<string, string> = {};
@@ -589,7 +652,7 @@ describe('reins update', () => {
       b.set('audit', b.createNode({ required: true }));
       b.setIn(['groups', 'auditor'], b.createNode({ vendor: 'claude', model: 'claude-fable-5-1' }));
       writeFileSync(bp, b.toString());
-      put(d, '.agents/harness/gates.yaml', GATES_V1);
+      putFile(d, '.agents/harness/gates.yaml', GATES_V1);
       const m = parse(readFileSync(join(d, MANIFEST), 'utf8')) as { files: Record<string, string> };
       for (const n of OLD_SKILLS) {
         // the SKILL.md that version shipped (git show v<version>:skills/<name>/SKILL.md; .txt so the formatter leaves it)
@@ -597,19 +660,16 @@ describe('reins update', () => {
           join(import.meta.dirname, 'fixtures', `skills-${version}`, `${n}.txt`),
           'utf8',
         );
-        put(d, `.agents/skills/${n}/SKILL.md`, text);
-        put(d, `.claude/skills/${n}/SKILL.md`, text);
+        putFile(d, `.agents/skills/${n}/SKILL.md`, text);
+        putFile(d, `.claude/skills/${n}/SKILL.md`, text);
         m.files[`.claude/skills/${n}/SKILL.md`] = sha(text);
       }
       writeFileSync(join(d, MANIFEST), `# vendor files generated by reins\n${stringify(m)}`);
       const fixture = version === '0.3.0' ? 'agents-md-0.3.0.md' : 'agents-md-0.3.4.md';
-      put(d, 'AGENTS.md', readFileSync(join(import.meta.dirname, 'fixtures', fixture), 'utf8'));
-      for (const [p, c] of Object.entries(RECORDS)) put(d, p, c);
+      putFile(d, 'AGENTS.md', readFileSync(join(import.meta.dirname, 'fixtures', fixture), 'utf8'));
+      for (const [p, c] of Object.entries(RECORDS)) putFile(d, p, c);
       return d;
     }
-    const run = (d: string, o: { force?: boolean; dryRun?: boolean } = {}) =>
-      runUpdate({ cwd: d, detectVendors: claude, yes: !o.dryRun, ...o });
-    const read = (d: string, p: string) => readFileSync(join(d, p), 'utf8');
 
     it.each([
       ['0.3.0', 'single'],
@@ -621,7 +681,7 @@ describe('reins update', () => {
       async (v, mode) => {
         const d = await old03(v, mode);
         const before = read(d, 'AGENTS.md');
-        const r = await run(d);
+        const r = await runWith(d);
         expect(r.refused).toBeUndefined();
         expect(r.handEdited).toEqual([]);
         // the stage skills are gone, with their copies; the 0.4 ones are there
@@ -673,7 +733,7 @@ describe('reins update', () => {
 
         // run twice: nothing changes
         const once = tree(d);
-        const again = await run(d);
+        const again = await runWith(d);
         const a = again.install!.applied!;
         expect(a.created.length + a.changed.length + a.removed.length).toBe(0);
         expect(again.reset).toEqual([]);
@@ -685,7 +745,7 @@ describe('reins update', () => {
           read(d, '.agents/harness/install.yaml').replace(/version: .*/, `version: ${v}`),
         );
         expect(planReset(d, v)).toMatchObject({ writes: [], deletes: [], kept: [], lines: [] });
-        await run(d);
+        await runWith(d);
         expect(tree(d)).toEqual(once);
       },
     );
@@ -700,7 +760,7 @@ describe('reins update', () => {
           '## Layout\n\n- `src/` — the service.',
         ),
       );
-      const r = await run(d);
+      const r = await runWith(d);
       expect(parseBlocks(read(d, 'AGENTS.md')).map((b) => b.name)).not.toContain('layout');
       expect(read(d, 'AGENTS.md')).toContain('## Layout\n\n- `src/` — the service.');
       expect(formatUpdate(r, false)).toContain('• AGENTS.md block "layout" not placed');
@@ -709,9 +769,9 @@ describe('reins update', () => {
     it('a dry run writes nothing and plans what the real run does', async () => {
       const d = await old03('0.3.4', 'multi');
       const before = tree(d);
-      const dry = await run(d, { dryRun: true });
+      const dry = await runWith(d, { dryRun: true });
       expect(tree(d)).toEqual(before);
-      const real = await run(d);
+      const real = await runWith(d);
       expect(dry.reset?.filter((l) => !l.startsWith('~ AGENTS.md'))).toEqual(
         real.reset?.filter((l) => !l.startsWith('~ AGENTS.md')),
       );
@@ -729,7 +789,7 @@ describe('reins update', () => {
       const d = await old03('0.3.4', 'single');
       const skill = join(d, '.agents/skills/roadmap/SKILL.md');
       writeFileSync(skill, `${readFileSync(skill, 'utf8')}\nOur own step.\n`);
-      const r = await run(d);
+      const r = await runWith(d);
       expect(r.keptSkills).toEqual(['.agents/skills/roadmap']);
       expect(r.handEdited).toContain('.agents/skills/roadmap');
       expect(readFileSync(skill, 'utf8')).toContain('Our own step.');
@@ -739,7 +799,7 @@ describe('reins update', () => {
         '• .agents/skills/roadmap was edited by hand — kept, though 0.4 no longer ships it; run with --force to delete it',
       );
       // the pin moved on, but the reset note is pending: --force can still take it
-      const f = await run(d, { force: true });
+      const f = await runWith(d, { force: true });
       expect(f.keptSkills).toBeUndefined();
       expect(existsSync(join(d, '.agents/skills/roadmap'))).toBe(false);
       expect(existsSync(join(d, '.claude/skills/roadmap'))).toBe(false);
@@ -747,8 +807,8 @@ describe('reins update', () => {
       // once onboard has set the note done, update leaves skills of that name alone
       const a = join(d, 'AGENTS.md');
       writeFileSync(a, readFileSync(a, 'utf8').replace('reins:reset pending', 'reins:reset done'));
-      put(d, '.agents/skills/roadmap/SKILL.md', '---\nname: roadmap\ndescription: ours\n---\n');
-      await run(d);
+      putFile(d, '.agents/skills/roadmap/SKILL.md', '---\nname: roadmap\ndescription: ours\n---\n');
+      await runWith(d);
       expect(existsSync(join(d, '.agents/skills/roadmap/SKILL.md'))).toBe(true);
     });
 
@@ -765,57 +825,8 @@ describe('reins update', () => {
   });
 
   describe('moving a 0.2.0 install to 0.3 (019 S-15, design §7)', () => {
-    async function old(): Promise<string> {
-      const d = mkdtempSync(join(tmpdir(), 'reins-up02-'));
-      execFileSync('git', ['init', '-q'], { cwd: d });
-      writeFileSync(join(d, 'package.json'), '{}');
-      await runInstall({ mode: 'auto', asker: defaultsAsker, cwd: d, detectVendors: claude });
-      const put = (p: string, c: string) => {
-        mkdirSync(join(d, p, '..'), { recursive: true });
-        writeFileSync(join(d, p), c);
-      };
-      // what 0.2.0 left behind
-      put(
-        '.agents/harness/bindings.yaml',
-        'schema: reins/bindings@1\nmode: auto\nvendors:\n  claude: { cli: claude, available: true }\nroles:\n  pm: { vendor: claude, model: claude-fable-5-1 }\n  code-review: { vendor: openai, model: gpt-6.1-sol }\nescalation: [pl, pm, advisor, user]\n',
-      );
-      put('.agents/harness/policy/stops.yaml', 'stops: []\n');
-      put('.agents/skills/reins-loop/SKILL.md', '---\nname: reins-loop\n---\n');
-      put('.agents/SKILLS.md', '# Skills\n');
-      put('.claude/agents/reins-pm.md', 'old\n');
-      put(
-        '.husky/pre-commit',
-        'echo mine\n# reins:begin hooks\nnpx @bluenyang/reins check --stage pre-commit\n# reins:end hooks\n',
-      );
-      put(
-        '.claude/settings.json',
-        JSON.stringify({
-          hooks: {
-            PreToolUse: [
-              {
-                hooks: [
-                  { command: 'npx -y @bluenyang/reins@0.2.0 hook pre-tool-use' },
-                  { command: 'echo same-matcher' },
-                ],
-              },
-              { hooks: [{ command: 'echo mine' }] },
-            ],
-          },
-        }),
-      );
-      put('.loctx/bus/x.request.yaml', 'a: 1\n');
-      put('.loctx/journal.jsonl', '{}\n');
-      put('.loctx/history/keep.md', 'keep\n');
-      put('.loctx/bindings.local.yaml', 'schema: reins/bindings-local@1\nvendors: {}\n');
-      put(
-        'AGENTS.md',
-        '# AGENTS.md\n\nMy rules.\n\n<!-- reins:begin workflow v=0.1.0 -->\n## Workflow\n- reins status\n<!-- reins:end workflow -->\n',
-      );
-      return d;
-    }
-
     it("converts bindings, takes the 0.x pieces out, keeps the user's, and reconciles AGENTS.md", async () => {
-      const d = await old();
+      const d = await oldInstall();
       const before = readFileSync(join(d, 'AGENTS.md'), 'utf8');
       const r = await runUpdate({ cwd: d, detectVendors: claude, yes: true });
       expect(r.refused).toBeUndefined();
@@ -870,7 +881,7 @@ describe('reins update', () => {
     });
 
     it('the dry-run plan of generated files matches what the real run does (review #3)', async () => {
-      const d = await old();
+      const d = await oldInstall();
       rmSync(join(d, '.claude/skills/onboard'), { recursive: true }); // so the plan has a write to match
       const dry = await runUpdate({ cwd: d, detectVendors: claude, dryRun: true });
       const real = await runUpdate({ cwd: d, detectVendors: claude, yes: true });
@@ -884,7 +895,7 @@ describe('reins update', () => {
     });
 
     it('without --yes the .loctx working files are only listed', async () => {
-      const d = await old();
+      const d = await oldInstall();
       const r = await runUpdate({ cwd: d, detectVendors: claude });
       expect(r.cleanup).toEqual([
         '.loctx/bus',
@@ -895,7 +906,7 @@ describe('reins update', () => {
     });
 
     it('a dry run writes nothing', async () => {
-      const d = await old();
+      const d = await oldInstall();
       const before = readFileSync(join(d, '.agents/harness/bindings.yaml'), 'utf8');
       const r = await runUpdate({ cwd: d, detectVendors: claude, dryRun: true });
       expect(r.converted?.length).toBeGreaterThan(0);
@@ -904,7 +915,7 @@ describe('reins update', () => {
     });
 
     it('running it again changes nothing more', async () => {
-      const d = await old();
+      const d = await oldInstall();
       await runUpdate({ cwd: d, detectVendors: claude, yes: true });
       const r = await runUpdate({ cwd: d, detectVendors: claude, yes: true });
       expect(r.converted).toBeUndefined();

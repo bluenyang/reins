@@ -162,6 +162,14 @@ describe('reins configure gates (spec S-7)', () => {
   });
 });
 
+function repo(scripts: Record<string, string>, lock: string | null): string {
+  const d = mkdtempSync(join(tmpdir(), 'reins-gp-root-'));
+  execFileSync('git', ['init', '-q'], { cwd: d });
+  writeFileSync(join(d, 'package.json'), JSON.stringify({ scripts }));
+  if (lock) writeFileSync(join(d, lock), '');
+  return d;
+}
+
 describe('root typecheck and lint (023 S-1..S-9)', () => {
   type Row = {
     id: string;
@@ -396,14 +404,6 @@ describe('root typecheck and lint (023 S-1..S-9)', () => {
       names: ['check', 'lint', 'typecheck', 'test', 'build', 'e2e'],
     },
   ];
-
-  function repo(scripts: Record<string, string>, lock: string | null): string {
-    const d = mkdtempSync(join(tmpdir(), 'reins-gp-root-'));
-    execFileSync('git', ['init', '-q'], { cwd: d });
-    writeFileSync(join(d, 'package.json'), JSON.stringify({ scripts }));
-    if (lock) writeFileSync(join(d, lock), '');
-    return d;
-  }
 
   it.each(rows)('row $id', (row) => {
     const r = discoverGates(repo(row.scripts, row.lock ?? 'pnpm-lock.yaml'));

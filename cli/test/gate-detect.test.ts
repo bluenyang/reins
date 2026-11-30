@@ -45,6 +45,8 @@ const pkg = (scripts: Record<string, string>, extra: Record<string, unknown> = {
 const byName = (root: string) => new Map(detectCandidates(root).map((c) => [c.name, c]));
 const status = (root: string, name: string) => byName(root).get(name)?.status;
 
+const runs = (by: string, piece: string) => REASON.runs(by, piece);
+
 describe('the four reference projects (024 V-4, appendix A and B)', () => {
   it('each fixture holds only the files and keys of appendix A', () => {
     const files = (d: string): string[] =>
@@ -99,7 +101,6 @@ describe('the four reference projects (024 V-4, appendix A and B)', () => {
   });
 
   it('croffle', () => {
-    const runs = (by: string, piece: string) => REASON.runs(by, piece);
     const outside = REASON.outside('apps/server/web/pnpm-lock.yaml');
     expect(table(join(FIX, 'croffle'))).toEqual([
       ['format', 'excluded', [REASON.mutates]],
@@ -242,6 +243,46 @@ describe('the four reference projects (024 V-4, appendix A and B)', () => {
   });
 });
 
+const ws = (
+  root: Record<string, string>,
+  extra: Record<string, unknown> = {},
+  lock = 'pnpm-lock.yaml',
+) =>
+  repo({
+    'package.json': pkg(root, extra),
+    [lock]: '',
+    'packages/a/package.json': pkg({ test: 'vitest' }, { name: '@x/a' }),
+    'packages/b/package.json': pkg({ test: 'vitest' }, { name: 'b' }),
+    'apps/web/package.json': pkg({ test: 'vitest' }, { name: 'web' }),
+    'apps/own/package.json': pkg({ test: 'vitest' }, { name: 'own' }),
+    'apps/own/yarn.lock': '',
+    'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n  - 'apps/**'\n  - '!apps/web'\n",
+  });
+
+const cov = (d: string) =>
+  Object.fromEntries(
+    ['packages-a-test', 'packages-b-test', 'apps-web-test', 'apps-own-test'].map((n) => [
+      n,
+      status(d, n),
+    ]),
+  );
+
+const wf = (on: string, steps: string) =>
+  repo({
+    'package.json': pkg({ lint: 'eslint .', build: 'tsc' }),
+    'pnpm-lock.yaml': '',
+    'web/package.json': pkg({ build: 'vite build' }),
+    '.github/workflows/ci.yml': `on: ${on}\njobs:\n  a:\n    steps:\n${steps}`,
+  });
+
+const step = (run: string, wd?: string) =>
+  `      - name: s\n${wd ? `        working-directory: ${wd}\n` : ''}        run: ${run}\n`;
+
+const ciNames = (d: string) =>
+  detectCandidates(d)
+    .filter((c) => c.source === 'ci')
+    .map((c) => [c.name, c.cmd]);
+
 describe('the rules, row by row (024 V-3)', () => {
   it('S-4: names by pattern, never hooks, words inside words or lifecycle scripts', () => {
     const d = repo({
@@ -342,28 +383,6 @@ describe('the rules, row by row (024 V-3)', () => {
   });
 
   describe('S-7: workspaces', () => {
-    const ws = (
-      root: Record<string, string>,
-      extra: Record<string, unknown> = {},
-      lock = 'pnpm-lock.yaml',
-    ) =>
-      repo({
-        'package.json': pkg(root, extra),
-        [lock]: '',
-        'packages/a/package.json': pkg({ test: 'vitest' }, { name: '@x/a' }),
-        'packages/b/package.json': pkg({ test: 'vitest' }, { name: 'b' }),
-        'apps/web/package.json': pkg({ test: 'vitest' }, { name: 'web' }),
-        'apps/own/package.json': pkg({ test: 'vitest' }, { name: 'own' }),
-        'apps/own/yarn.lock': '',
-        'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n  - 'apps/**'\n  - '!apps/web'\n",
-      });
-    const cov = (d: string) =>
-      Object.fromEntries(
-        ['packages-a-test', 'packages-b-test', 'apps-web-test', 'apps-own-test'].map((n) => [
-          n,
-          status(d, n),
-        ]),
-      );
     it.each([
       ['pnpm -r test', ['covered', 'covered']],
       ['pnpm --recursive run test', ['covered', 'covered']],
@@ -420,19 +439,6 @@ describe('the rules, row by row (024 V-3)', () => {
   });
 
   describe('S-8: pull-request workflows', () => {
-    const wf = (on: string, steps: string) =>
-      repo({
-        'package.json': pkg({ lint: 'eslint .', build: 'tsc' }),
-        'pnpm-lock.yaml': '',
-        'web/package.json': pkg({ build: 'vite build' }),
-        '.github/workflows/ci.yml': `on: ${on}\njobs:\n  a:\n    steps:\n${steps}`,
-      });
-    const step = (run: string, wd?: string) =>
-      `      - name: s\n${wd ? `        working-directory: ${wd}\n` : ''}        run: ${run}\n`;
-    const ciNames = (d: string) =>
-      detectCandidates(d)
-        .filter((c) => c.source === 'ci')
-        .map((c) => [c.name, c.cmd]);
     it('reads only workflows that run on pull_request', () => {
       expect(ciNames(wf('push', step('pnpm test:all')))).toEqual([]);
       expect(ciNames(wf('[push, pull_request]', step('node verify.js')))).toEqual([

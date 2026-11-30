@@ -1,9 +1,9 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { redLines } from '../src/lib/harness.js';
 import { splitFrontmatter } from '../src/lib/skills.js';
+import { loadSchemas, schemaFor, validateFile } from '../src/lib/schema.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const HARNESS = join(ROOT, 'harness');
@@ -75,14 +75,49 @@ describe('harness sources match the design (docs/design.md)', () => {
       expect(s, k).toContain(k);
   });
 
-  it('templates and knowledge seeds pass their own schemas (convention layer)', () => {
-    // Isolated from the developer's local .loctx/: only committed sources are copied (S-4).
-    const tmp = mkdtempSync(join(tmpdir(), 'reins-conv-'));
-    try {
-      for (const d of ['harness', '.agents/intent', '.agents/knowledge'])
-        if (existsSync(join(ROOT, d))) cpSync(join(ROOT, d), join(tmp, d), { recursive: true });
-    } finally {
-      rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  it('templates and the specs and plans of this repository pass their schemas (design §4)', () => {
+    const schemas = loadSchemas(HARNESS);
+    const files = [
+      'harness/templates/intent.md',
+      'harness/templates/spec.md',
+      'harness/templates/plan.md',
+      'harness/templates/knowledge.md',
+      ...readdirSync(join(ROOT, '.agents/spec'), { recursive: true })
+        .map(String)
+        .filter((f) => /(^|\/)(spec|plan(-\d+)?)\.md$/.test(f))
+        .map((f) => `.agents/spec/${f}`),
+    ];
+    expect(files.filter((f) => f.includes('plan-')).length).toBeGreaterThan(0);
+    for (const f of files) {
+      const s = schemaFor(f);
+      expect(s, f).not.toBeNull();
+      expect(validateFile(schemas.get(s!.schema)!, join(ROOT, f)), f).toEqual([]);
     }
+    // a plan's agreed line holds the person's words; approvals and waivers are gone (spec 025 R-3)
+    const plan = schemas.get('plan')!;
+    expect(plan({ spec: '025', from: 'R-1', agreed: { at: '2026-11-30', words: '진행' } })).toBe(
+      true,
+    );
+    expect(plan({ spec: '025', from: 'R-1', agreed: { at: '2026-11-30' } })).toBe(false);
+    for (const name of ['intent', 'spec', 'plan']) {
+      const text = readFileSync(join(HARNESS, 'templates', `${name}.md`), 'utf8');
+      for (const old of ['approvals', 'waivers', 'rev:', 'W-', 'A-n', 'summary_for_user'])
+        expect(text, `${name}: ${old}`).not.toContain(old);
+    }
+    const intent = schemas.get('intent')!;
+    expect(intent({ slug: 'x', status: 'adopted' })).toBe(true);
+    expect(intent({ slug: 'x', status: 'approved' })).toBe(false);
+  });
+
+  it('the audit and history templates are reduced to risk and to decisions (spec 025 R-6)', () => {
+    const audit = readFileSync(join(HARNESS, 'templates/audit.md'), 'utf8');
+    for (const r of ['비밀', '레드라인', '비가역 변경', '확인되지 않은 검사'])
+      expect(audit).toContain(r);
+    for (const old of ['1차 감사', '2차 감사', 'first:', 'second:', 'SHA 대응', '단계별 판정'])
+      expect(audit, old).not.toContain(old);
+    const history = readFileSync(join(HARNESS, 'templates/history.md'), 'utf8');
+    expect(history).toContain('decisions:');
+    expect(history).toContain('## 재개 지점');
+    expect(history).not.toContain('건너뛴 단계');
   });
 });

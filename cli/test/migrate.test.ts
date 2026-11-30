@@ -148,7 +148,7 @@ const CROFFLE = {
   '.ai/verify/run.sh': 'echo hi',
 };
 
-describe('reins migrate — ticket ids, intent 000, legacy (012-3)', () => {
+describe('reins migrate — ticket ids, the migrated intent note, legacy (012-3)', () => {
   const opts = (d: string, legacy?: 'local' | 'committed') => ({
     mode: 'auto' as const,
     asker: defaultsAsker,
@@ -207,25 +207,26 @@ describe('reins migrate — ticket ids, intent 000, legacy (012-3)', () => {
     expect(tickets(d)).toEqual(before);
   });
 
-  it('writes intent 000 as a draft; T1 says draft; status asks the user to approve', async () => {
+  it('writes the migrated work as a local intent note, an idea (design §4)', async () => {
     const d = repo(CROFFLE);
     await runMigrate(opts(d));
-    const path = '.agents/intent/000_migrated/intent.md';
+    const path = '.loctx/intent/2026-10-27_migrated.md';
     const v = loadSchemas(packageHarness()).get('intent');
     expect(validateFile(v!, path, false, read(d, path))).toEqual([]);
     const text = read(d, path);
-    expect(text).toMatch(/status: draft/);
-    expect(text).toMatch(/version: "1.3.0"/);
+    expect(text).toMatch(/status: idea/);
+    expect(text).toContain('(version 1.3.0)');
     expect(text).toContain('000-1 — from .ai/work/1.3.0_1.md');
-    expect(text).toMatch(/## 계획\n- 000-1 — from \.ai\/work\//);
+    expect(text).toMatch(/## 무엇을, 어떻게, 결국 어떻게 되어야 하나\n- 000-1 — from \.ai\/work\//);
+    expect(existsSync(join(d, '.agents/intent'))).toBe(false);
     const second = await runMigrate(opts(d));
-    expect(second.report.join()).not.toContain('000_migrated');
+    expect(second.report.join()).not.toContain('_migrated');
   });
 
-  it('keeps an existing intent 000 and defaults the version to 0.0.0', async () => {
+  it('keeps an existing migrated note and defaults the version to 0.0.0', async () => {
     const d = repo({ ...CROFFLE, 'package.json': '{}' });
     await runMigrate(opts(d));
-    expect(read(d, '.agents/intent/000_migrated/intent.md')).toMatch(/version: "0.0.0"/);
+    expect(read(d, '.loctx/intent/2026-10-27_migrated.md')).toContain('(version 0.0.0)');
   });
 
   it('--legacy committed: tool files to .agents/legacy/, secrets stay local and are reported', async () => {

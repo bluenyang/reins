@@ -169,7 +169,7 @@ function planTickets(root: string, ai: string, files: string[], moves: Move[]): 
           from: it.path,
           to: '',
           action: 'ticket',
-          why: 'open work item → intent 000 plan',
+          why: 'open work item → the migrated intent note',
           group: it.group,
         };
     if (was) numberOf.set(it.path, was.id);

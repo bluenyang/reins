@@ -690,6 +690,22 @@ describe('reins update', () => {
       },
     );
 
+    it("a block the project's own section stands in for is named in the report", async () => {
+      const d = await old03('0.3.0', 'single');
+      const a = join(d, 'AGENTS.md');
+      writeFileSync(
+        a,
+        readFileSync(a, 'utf8').replace(
+          /<!-- reins:begin layout v=0\.3\.0 -->[\s\S]*?<!-- reins:end layout -->/,
+          '## Layout\n\n- `src/` — the service.',
+        ),
+      );
+      const r = await run(d);
+      expect(parseBlocks(read(d, 'AGENTS.md')).map((b) => b.name)).not.toContain('layout');
+      expect(read(d, 'AGENTS.md')).toContain('## Layout\n\n- `src/` — the service.');
+      expect(formatUpdate(r, false)).toContain('• AGENTS.md block "layout" not placed');
+    });
+
     it('a dry run writes nothing and plans what the real run does', async () => {
       const d = await old03('0.3.4', 'multi');
       const before = tree(d);

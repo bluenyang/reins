@@ -8,13 +8,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { parse, stringify } from 'yaml';
+import { isMap, isScalar, parse, parseDocument, stringify, type Document } from 'yaml';
 import { defaultsAsker } from '../lib/ask.js';
-import { convertV1, readTeam, writeBindings } from '../lib/bindings.js';
-import { placeNote, reconcileNote } from '../lib/agents-md.js';
+import { convertV1, readTeam, TEAM_BINDINGS, writeBindings } from '../lib/bindings.js';
+import { placeNote, reconcileNote, RESET_PENDING, resetNote } from '../lib/agents-md.js';
 import { overrides } from '../lib/blocks.js';
 import type { Vendor } from '../lib/detect.js';
+import { listFiles } from '../lib/fsx.js';
+import { sha } from '../lib/generate.js';
 import { repoRoot } from '../lib/git.js';
+import type { Profile } from '../lib/profile.js';
 import { BACK, EXIT, type Prompter } from '../lib/prompter.js';
 import { harnessVersion, packageHarness, packageVersion } from '../lib/upstream.js';
 import { RUNS_REINS, runInstall, type InstallResult } from './install.js';
@@ -64,8 +67,12 @@ export interface UpdateResult {
   cleanup: string[];
   /** the cleanup list was deleted (--yes or a confirmed update) */
   cleaned?: boolean;
-  /** generated files edited by hand: not overwritten without --force */
+  /** generated files edited by hand: not overwritten without --force (the skills in `keptSkills` too) */
   handEdited: string[];
+  /** moving a 0.3 install to 0.4 (design §7): what changed or would change, one line each */
+  reset?: string[];
+  /** skills 0.4 no longer ships, edited by hand: kept and listed, deleted only with --force */
+  keptSkills?: string[];
   install?: InstallResult;
   /** The user answered no at the confirmation: nothing was written. */
   declined?: boolean;
@@ -241,7 +248,134 @@ function planLegacy(root: string): Legacy {
   return out;
 }
 
-/** `reins update` (design §6, §7): sources → generated files, hand-edit confirmation, moving 0.x installs. */
+/** The skills 0.4 no longer ships (design §7), and what takes each one's place. */
+export const RETIRED_SKILLS: Readonly<Record<string, string>> = {
+  roadmap: 'the `intent` skill takes its place',
+  test: "the plan's checks and the `implement` skill take its place",
+  merge: 'a person merges',
+};
+
+/** A pin from the 0.3 line (rcs included): `update` moves it to 0.4 (design §7). */
+export const isV03 = (version: string): boolean => /^0\.3\.\d/.test(version);
+
+/**
+ * The hashes (`sha`, as generated.yaml keeps them) of every `SKILL.md` of the retired skills that a 0.3
+ * release or rc shipped (v0.3.0-rc.1 to v0.3.4). `generated.yaml` cannot tell a hand edit here: each update
+ * copies `.agents/skills/` into `.claude/skills/` and records the copy's hash, an edited one included.
+ */
+export const SHIPPED_03: Readonly<Record<string, readonly string[]>> = {
+  roadmap: ['a6a922decb9492e1', '14cec09ae397a796', '06d5464ca1c9acab', '17fcd23a059ffdb5'],
+  test: ['ef9f90fbb0e73bf4', '1f2c2489ea92d39a', '4b278cdfd53b7333'],
+  merge: ['59323f2f811b746d', '2defd979d33e9707', 'bd66f6d992957ad5', '8e7975b09c258539'],
+};
+
+/**
+ * Whether a retired skill is as a 0.3 reins shipped it: its folder in `.agents/skills/` and the
+ * `.claude/skills/` copy hold only a `SKILL.md` that some 0.3 version shipped. Anything else counts as an
+ * edit, so a skill changed or extended by hand is never deleted without --force.
+ */
+function skillUntouched(root: string, name: string): boolean {
+  for (const dir of ['.agents/skills', '.claude/skills']) {
+    const base = join(root, dir, name);
+    for (const f of listFiles(base))
+      if (f !== 'SKILL.md' || !SHIPPED_03[name]?.includes(sha(readFileSync(join(base, f), 'utf8'))))
+        return false;
+  }
+  return true;
+}
+
+interface Reset {
+  writes: { path: string; content: string }[];
+  /** the retired skills' `.agents/skills/<name>` folders; the generator takes their `.claude/skills/` copies */
+  deletes: string[];
+  /** retired skills edited by hand, kept */
+  kept: string[];
+  /** the profile bindings.yaml holds after the reset */
+  profile: Profile;
+  lines: string[];
+}
+
+/**
+ * What moving a 0.3.x install to 0.4 changes (design §7), computed without writing: the retired skills go
+ * (a hand-edited one only with `force`), `audit.required` leaves bindings.yaml and the profile is written to
+ * keep how the harness worked (`full` when there are `rs-*` agents), gates.yaml becomes schema 2 without
+ * areas. The blocks and the reset note are install's. Records, knowledge, `.loctx/` and the project's text
+ * are never touched. Running it again on its own result changes nothing. It runs while the pin is 0.3.x, or
+ * while the reset note is still pending.
+ */
+export function planReset(root: string, pin: string, force = false): Reset | null {
+  // a pending reset note keeps it on, so `update --force` can still take a kept skill once the pin moved
+  const ap = join(root, 'AGENTS.md');
+  const pending = existsSync(ap) && readFileSync(ap, 'utf8').includes(RESET_PENDING);
+  if (!isV03(pin) && !pending) return null;
+  const out: Reset = { writes: [], deletes: [], kept: [], profile: 'light', lines: [] };
+  for (const [name, why] of Object.entries(RETIRED_SKILLS)) {
+    const mine = `.agents/skills/${name}`;
+    // a lone copy is the generator's to take (when reins wrote it) or the project's own
+    if (!existsSync(join(root, mine))) continue;
+    const untouched = skillUntouched(root, name);
+    if (!untouched && !force) {
+      out.kept.push(mine);
+      continue;
+    }
+    out.deletes.push(mine);
+    out.lines.push(
+      `- ${mine} and its .claude/skills/ copy — 0.4 has no \`${name}\` skill; ${why}${untouched ? '' : ' (edited by hand; --force)'}`,
+    );
+  }
+  // bindings.yaml: comments and order stay; only these two keys change
+  const bp = join(root, TEAM_BINDINGS);
+  if (existsSync(bp)) {
+    const doc: Document = parseDocument(readFileSync(bp, 'utf8'));
+    const top = doc.contents;
+    if (isMap(top) && doc.get('schema') === 'reins/bindings@2') {
+      let changed = false;
+      if (doc.hasIn(['audit', 'required'])) {
+        doc.deleteIn(['audit', 'required']);
+        const a = doc.get('audit', true);
+        if (!isMap(a) || a.items.length === 0) doc.delete('audit');
+        changed = true;
+        out.lines.push(
+          `~ ${TEAM_BINDINGS}: audit.required removed — an audit is optional and a person starts it; the auditor's model stays`,
+        );
+      }
+      const had = doc.get('profile');
+      if (had === 'light' || had === 'full') out.profile = had;
+      else {
+        const agents = join(root, '.claude/agents');
+        const rs = existsSync(agents) && readdirSync(agents).some((n) => /^rs-.*\.md$/.test(n));
+        out.profile = rs ? 'full' : 'light';
+        const at = top.items.findIndex((p) => isScalar(p.key) && p.key.value === 'mode');
+        const pair = doc.createPair('profile', out.profile);
+        if (at >= 0) top.items.splice(at + 1, 0, pair);
+        else top.items.push(pair);
+        changed = true;
+        out.lines.push(
+          `~ ${TEAM_BINDINGS}: profile: ${out.profile} — ${rs ? 'the rs-* agents and the role files stay' : 'there were no rs-* agents; the role files under .agents/harness/roles/ go'}; \`reins config\` changes it`,
+        );
+      }
+      if (changed) out.writes.push({ path: TEAM_BINDINGS, content: doc.toString() });
+    }
+  }
+  // gates.yaml: only the schema line, so the file is otherwise byte for byte the project's
+  const gp = '.agents/harness/gates.yaml';
+  if (existsSync(join(root, gp))) {
+    const text = readFileSync(join(root, gp), 'utf8');
+    const next = text.replace(
+      /^(schema:[ \t]*["']?)reins\/gates@1(["']?[ \t]*)$/m,
+      '$1reins/gates@2$2',
+    );
+    if (next !== text) {
+      out.writes.push({ path: gp, content: next });
+      out.lines.push(
+        `~ ${gp}: schema reins/gates@2 without areas — every gate still runs as before; split the gates into areas with the \`gates\` skill or \`reins config gates\``,
+      );
+    }
+  }
+  return out;
+}
+
+/** `reins update` (design §6, §7): sources → generated files, hand-edit confirmation, moving 0.x and 0.3 installs. */
 export async function runUpdate(o: UpdateOptions): Promise<UpdateResult> {
   if (o.prompter && !o.dryRun) {
     const plan = await runUpdate({ ...o, prompter: undefined, dryRun: true });
@@ -250,6 +384,7 @@ export async function runUpdate(o: UpdateOptions): Promise<UpdateResult> {
     const nothing =
       !plan.converted &&
       plan.removed.length === 0 &&
+      !plan.reset?.length &&
       plan.cleanup.length === 0 &&
       plan.handEdited.length === 0 &&
       (!a || a.created.length + a.changed.length + a.removed.length === 0);
@@ -272,7 +407,9 @@ export async function runUpdate(o: UpdateOptions): Promise<UpdateResult> {
     let force = o.force;
     if (plan.handEdited.length && !force) {
       const over = await o.prompter.confirm({
-        message: `Overwrite ${plan.handEdited.length} generated file(s) edited by hand (${plan.handEdited.join(', ')})?`,
+        message: plan.keptSkills?.length
+          ? `Overwrite or delete ${plan.handEdited.length} file(s) edited by hand (${plan.handEdited.join(', ')})?`
+          : `Overwrite ${plan.handEdited.length} generated file(s) edited by hand (${plan.handEdited.join(', ')})?`,
         initial: false,
       });
       if (over === EXIT) return { ...plan, declined: true };
@@ -335,6 +472,16 @@ async function updateNow(o: UpdateOptions): Promise<UpdateResult> {
     if (!o.dryRun) writeBindings(root, doc, 'project');
     else pending.push({ path: '.agents/harness/bindings.yaml', content: stringify(doc) });
   }
+  // 0.3 → 0.4 (design §7): retired skills, bindings, gates schema; the blocks and the note follow in install
+  const reset = planReset(root, String(pin.version), !!o.force);
+  if (reset) {
+    if (o.dryRun) pending.push(...reset.writes);
+    res.reset = [...reset.lines];
+    if (reset.kept.length) {
+      res.keptSkills = reset.kept;
+      res.handEdited.push(...reset.kept);
+    }
+  }
   // 0.x pieces
   const legacy = planLegacy(root);
   res.removed.push(...legacy.deletes, ...legacy.writes.map((w) => `~ ${w.path}`), ...legacy.notes);
@@ -356,6 +503,8 @@ async function updateNow(o: UpdateOptions): Promise<UpdateResult> {
     }
     for (const w of legacy.writes) writeFileSync(join(root, w.path), w.content);
     for (const d of legacy.deletes) rmSync(join(root, d), { recursive: true, force: true });
+    for (const w of reset?.writes ?? []) writeFileSync(join(root, w.path), w.content);
+    for (const d of reset?.deletes ?? []) rmSync(join(root, d), { recursive: true, force: true });
     if (o.yes && res.cleanup.length) {
       for (const d of res.cleanup) rmSync(join(root, d), { recursive: true, force: true });
       res.cleaned = true;
@@ -373,12 +522,30 @@ async function updateNow(o: UpdateOptions): Promise<UpdateResult> {
     retire: true,
     force: o.force,
     pending,
-    pendingDeletes: o.dryRun ? legacy.deletes : [],
+    pendingDeletes: o.dryRun ? [...legacy.deletes, ...(reset?.deletes ?? [])] : [],
     tidy: beforeGuide(pin.version),
+    ...(reset ? { resetNote: resetNote(reset.profile) } : {}),
   });
-  res.handEdited = (res.install.generated?.refused ?? [])
-    .filter((r) => r.why.startsWith('edited by hand'))
-    .map((r) => r.path);
+  res.handEdited.push(
+    ...(res.install.generated?.refused ?? [])
+      .filter((r) => r.why.startsWith('edited by hand'))
+      .map((r) => r.path),
+  );
+  if (reset && res.install.notes.some((n) => n.startsWith('AGENTS.md has a reins:reset note')))
+    res.reset?.push(
+      '~ AGENTS.md: the 0.3 blocks replaced (delegation first); a reins:reset note leaves the to-do for the `onboard` skill',
+    );
+  if (res.reset?.length)
+    res.reset.push(
+      '• .agents/intent/, .agents/audit/, .agents/knowledge/ and .loctx/ are left as they were: a spec in progress can be continued',
+    );
+  if (reset && !o.dryRun)
+    // the generator took the copies' files; the folders they leave empty go too
+    for (const d of reset.deletes) {
+      const copy = join(root, '.claude/skills', d.slice('.agents/skills/'.length));
+      if (existsSync(copy) && listFiles(copy).length === 0)
+        rmSync(copy, { recursive: true, force: true });
+    }
   return res;
 }
 
@@ -420,11 +587,20 @@ export function formatUpdate(r: UpdateResult, dry: boolean): string {
     out.push(`0.x: ${dry ? 'would take out' : 'took out'}`);
     for (const p of r.removed) out.push(`  - ${p}`);
   }
+  if (r.reset?.length) {
+    out.push(`0.3 → 0.4: ${dry ? 'would change' : 'changed'}`);
+    for (const l of r.reset) out.push(`  ${l}`);
+  }
   if (r.cleanup.length)
     out.push(
       `.loctx 0.x working files (${dry ? 'deleted on confirmation' : r.cleaned ? 'deleted' : 'listed; --yes deletes them'}): ${r.cleanup.join(', ')}`,
     );
-  if (a && a.created.length + a.changed.length + a.removed.length === 0 && !r.removed.length)
+  if (
+    a &&
+    a.created.length + a.changed.length + a.removed.length === 0 &&
+    !r.removed.length &&
+    !r.reset?.length
+  )
     out.push('already up to date');
   else if (a) {
     out.push(
@@ -439,7 +615,11 @@ export function formatUpdate(r: UpdateResult, dry: boolean): string {
       `• block "${n}" is overridden by the project — compare it with the new upstream block`,
     );
   for (const p of r.handEdited)
-    out.push(`• ${p} was edited by hand — not overwritten; run with --force to overwrite it`);
+    out.push(
+      r.keptSkills?.includes(p)
+        ? `• ${p} was edited by hand — kept, though 0.4 no longer ships it; run with --force to delete it`
+        : `• ${p} was edited by hand — not overwritten; run with --force to overwrite it`,
+    );
   for (const n of updateNotes(r)) out.push(`• ${n}`);
   return `${out.join('\n')}\n`;
 }

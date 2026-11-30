@@ -232,11 +232,31 @@ export function modeChangedNote(from: string, to: string): string {
   ].join('\n');
 }
 
+export const RESET_PENDING = '<!-- reins:reset pending -->';
+
+/**
+ * The note an update from 0.3 to 0.4 leaves once (design §7): what reins cannot sort by itself. `profile` is
+ * the one `bindings.yaml` holds after the update (written by it when the file had none).
+ */
+export function resetNote(profile: 'light' | 'full'): string {
+  const todo = [
+    'old flow wording left in the project sections (stages in a fixed order, approvals, waivers, two audits, work units) — propose what to drop or rewrite',
+    'whether to split `.loctx/ROADMAP.local.md` into notes under `.loctx/intent/`',
+    'whether to split the gates into areas (the `gates` skill, or `reins config gates`)',
+    `the profile in \`.agents/harness/bindings.yaml\` is \`${profile}\`, which keeps how the harness worked — confirm it; \`reins config\` changes it`,
+    'the records up to 0.3 (`.agents/intent/`, `.agents/audit/`) are reference material, not current rules; a spec in progress can be continued',
+  ];
+  return [
+    RESET_PENDING,
+    `> **Reset to 0.4 — do this first in the next conversation.** reins moved this repository from the 0.3 flow to 0.4: skills picked by their description instead of a fixed flow, and a person who confirms the plan, checks the completion report, merges and releases. Run the \`onboard\` skill and go through these with the person: ${todo.map((t, i) => `(${i + 1}) ${t}`).join('; ')}. Then change the marker above to \`<!-- reins:reset done -->\`.`,
+  ].join('\n');
+}
+
 /** Put a note right after the first H1 (or at the top) unless one of that kind is still pending. */
 export function placeNote(
   text: string,
   note: string,
-  kind: 'onboarding' | 'reconcile' | 'mode-changed' | 'tidy',
+  kind: 'onboarding' | 'reconcile' | 'mode-changed' | 'tidy' | 'reset',
 ): string {
   if (text.includes(`<!-- reins:${kind} pending -->`)) return text;
   // a finished one gives way to the new one (e.g. a second mode switch)
@@ -246,6 +266,7 @@ export function placeNote(
     reconcile: 'Reconcile',
     'mode-changed': 'Mode changed',
     tidy: 'AGENTS.md guide',
+    reset: 'Reset to 0.4',
   }[kind];
   text = text.replace(
     new RegExp(`<!-- reins:${kind} done -->\\n(?:> \\*\\*${lead}[^\\n]*\\n)?\\n?`),

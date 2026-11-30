@@ -1,6 +1,6 @@
 ---
 name: gates
-description: Design and tidy the project's gates with the user — which checks run, for which areas and at which hook stage — proposing what to take out before what to add, and change .agents/harness/gates.yaml in a commit of its own. Use when the user wants to change the gates, a gate is slow, always fails or runs for nothing, or the hooks run too much or too little.
+description: Designs and tidies the project's gates with the user — which checks run, for which areas and at which hook stage — proposing what to take out before what to add, and changes .agents/harness/gates.yaml in a commit of its own. Use when the user wants to change the gates, a gate is slow, always fails or runs for nothing, or the hooks run too much or too little.
 ---
 
 # gates

@@ -18,7 +18,7 @@ If either still starts with `${` (unsubstituted — this copy lives in a project
    - nothing installed: `npx @bluenyang/reins@0.3.4 install --mode <mode>`
    - an older harness or `.ai/`: `npx @bluenyang/reins@0.3.4 migrate --dry-run`, then without `--dry-run`
    - reins already installed: `npx @bluenyang/reins@0.3.4 update`
-   - to change models, the mode or the audit later: `npx @bluenyang/reins@0.3.4 config` (the user can run `reins config`)
+   - to change models, the mode, the profile or the recommended audit model later: `npx @bluenyang/reins@0.3.4 config` (the user can run `reins config`)
    Run it yourself only when the user asks you to, and only that command.
 3. **Explain what follows.** reins writes AGENTS.md blocks with an onboarding note; the next conversation starts
    with the `onboard` skill, which reads the project, asks the user, and writes AGENTS.md's project sections.

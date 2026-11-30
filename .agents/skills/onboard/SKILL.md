@@ -38,7 +38,12 @@ move only what they accept. Knowledge is written only on their word.
   - whether to split the gates into areas (the `gates` skill);
   - the profile in `.agents/harness/bindings.yaml` (`light` or `full`): confirm it with the person, who
     changes it with `reins config`;
-  - the records up to 0.3 (`.agents/intent/`, `.agents/audit/`) are reference material, not current rules.
+  - the records up to 0.3 (`.agents/intent/`, `.agents/audit/`) are reference material, not current rules;
+    ask whether to remove them from the repository. Before removing: check open branches and pull requests
+    for specs under `.agents/intent/` and move them to `.agents/spec/` on that branch (removing the folder
+    on the default branch first makes their merge conflict or bring it back); move what work in progress
+    still needs into notes under `.loctx/intent/`; point links to the records at the last commit that has
+    them. Keep `.agents/audit/` with a `.gitkeep` — audits a person starts go there.
 
 ## Finish
 Change the marker to `done` (`<!-- reins:<marker> done -->`) and commit on a branch. If the project's own

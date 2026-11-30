@@ -11,9 +11,9 @@
 [![AGENTS.md](https://img.shields.io/badge/AGENTS.md-supported-555)](https://agents.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-555)](https://agentskills.io)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-D97757?logo=claude&logoColor=white)](https://code.claude.com)
-[![Codex](https://img.shields.io/badge/Codex-delegation-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
-[![Antigravity](https://img.shields.io/badge/Antigravity%20(agy)-delegation-4285F4?logo=google&logoColor=white)](https://antigravity.google)
-[![Cursor](https://img.shields.io/badge/Cursor%20Agent-delegation-000000?logo=cursor&logoColor=white)](https://cursor.com)
+[![Codex](https://img.shields.io/badge/Codex-supported-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
+[![Antigravity](https://img.shields.io/badge/Antigravity%20(agy)-supported-4285F4?logo=google&logoColor=white)](https://antigravity.google)
+[![Cursor](https://img.shields.io/badge/Cursor%20Agent-supported-000000?logo=cursor&logoColor=white)](https://cursor.com)
 
 **Keep the setup of AI-assisted projects consistent: agents do the repeating, people make the final
 decisions.**
@@ -103,9 +103,11 @@ says "fast lane" in the report.
 After installation, talk to the agent as usual; it picks a skill when your words match its description.
 You can also name one, for example `/intent` in Claude Code.
 
-Claude Code gets the whole integration: the skills, the `rs-*` subagents and the deny rules. Codex,
-Antigravity and Cursor Agent are called through the delegation table's command lines; agents that read
-`AGENTS.md` and `.agents/skills/` use them too, but that has not been tried with each of them yet.
+Claude Code, Codex, Antigravity (`agy`) and Cursor Agent all read `AGENTS.md` and the skills in
+`.agents/skills/` (checked with each on 2026-11-30), so any of them can be the main agent, and each can be
+given a role through its command line in the delegation table. Claude Code also gets the `rs-*` subagents
+and the deny rules in `.claude/settings.json`; with the others, merging and releasing are held back only by
+the text of `AGENTS.md` and the skills.
 
 | You say, for example | Skill | You get |
 |---|---|---|

@@ -11,9 +11,9 @@
 [![AGENTS.md](https://img.shields.io/badge/AGENTS.md-supported-555)](https://agents.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-555)](https://agentskills.io)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-D97757?logo=claude&logoColor=white)](https://code.claude.com)
-[![Codex](https://img.shields.io/badge/Codex-delegation-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
-[![Antigravity](https://img.shields.io/badge/Antigravity%20(agy)-delegation-4285F4?logo=google&logoColor=white)](https://antigravity.google)
-[![Cursor](https://img.shields.io/badge/Cursor%20Agent-delegation-000000?logo=cursor&logoColor=white)](https://cursor.com)
+[![Codex](https://img.shields.io/badge/Codex-supported-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex)
+[![Antigravity](https://img.shields.io/badge/Antigravity%20(agy)-supported-4285F4?logo=google&logoColor=white)](https://antigravity.google)
+[![Cursor](https://img.shields.io/badge/Cursor%20Agent-supported-000000?logo=cursor&logoColor=white)](https://cursor.com)
 
 **AI를 활용하는 프로젝트의 세팅을 일관되게 유지하고, 반복은 에이전트가, 최종 결정은 사람이 하도록 합니다.**
 
@@ -63,7 +63,7 @@ npx @bluenyang/reins install
 
 설치한 뒤에는 평소처럼 에이전트와 이야기하면 됩니다. 말이 스킬의 설명과 맞으면 에이전트가 그 스킬을 고릅니다. 직접 부를 수도 있습니다. 예를 들어 Claude Code에서는 `/intent`입니다.
 
-Claude Code는 스킬, `rs-*` 서브에이전트, deny 규칙까지 모두 연동됩니다. Codex, Antigravity, Cursor Agent는 위임 표의 실행 줄로 부릅니다. `AGENTS.md`와 `.agents/skills/`를 읽는 에이전트라면 이것들을 함께 쓰지만, 도구마다 실제로 확인해 보지는 않았습니다.
+Claude Code, Codex, Antigravity(`agy`), Cursor Agent는 모두 `AGENTS.md`와 `.agents/skills/`의 스킬을 읽습니다(2026-11-30에 도구마다 확인). 그래서 어느 것이든 메인 에이전트가 될 수 있고, 위임 표의 실행 줄로 역할을 맡길 수도 있습니다. Claude Code에는 `rs-*` 서브에이전트와 `.claude/settings.json`의 deny 규칙이 더해집니다. 다른 도구에서는 머지와 배포를 `AGENTS.md`와 스킬의 글로만 막습니다.
 
 | 이렇게 말하면 | 스킬 | 나오는 것 |
 |---|---|---|

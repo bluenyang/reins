@@ -101,7 +101,7 @@ describe('reins migrate (S1)', () => {
       'apps/web/package.json': JSON.stringify({ scripts: { typecheck: 'tsc --noEmit' } }),
       '.claude/memory/a.md': 'keep this\n',
     });
-    const before = readdirSync(d).sort();
+    const before = readdirSync(d).toSorted();
     const r = await runMigrate({
       mode: 'auto',
       asker: defaultsAsker,
@@ -113,7 +113,7 @@ describe('reins migrate (S1)', () => {
       r.report.some((n) => n.includes('apps-web-typecheck=npm --prefix apps/web run typecheck')),
     ).toBe(true);
     expect(r.report.some((n) => n.startsWith('.claude/memory found'))).toBe(true);
-    expect(readdirSync(d).sort()).toEqual(before);
+    expect(readdirSync(d).toSorted()).toEqual(before);
     expect(existsSync(join(d, '.loctx'))).toBe(false);
     expect(existsSync(join(d, '.agents'))).toBe(false);
   });
@@ -148,18 +148,20 @@ const CROFFLE = {
   '.ai/verify/run.sh': 'echo hi',
 };
 
-describe('reins migrate — ticket ids, the migrated intent note, legacy (012-3)', () => {
-  const opts = (d: string, legacy?: 'local' | 'committed') => ({
-    mode: 'auto' as const,
-    asker: defaultsAsker,
-    cwd: d,
-    detectVendors: claudeOnly,
-    now: new Date(2026, 9, 27, 9, 0),
-    legacy,
-  });
-  const tickets = (d: string) => readdirSync(join(d, '.loctx/context/migrated-work')).toSorted();
-  const read = (d: string, p: string) => readFileSync(join(d, p), 'utf8');
+const opts = (d: string, legacy?: 'local' | 'committed') => ({
+  mode: 'auto' as const,
+  asker: defaultsAsker,
+  cwd: d,
+  detectVendors: claudeOnly,
+  now: new Date(2026, 9, 27, 9, 0),
+  legacy,
+});
 
+const tickets = (d: string) => readdirSync(join(d, '.loctx/context/migrated-work')).toSorted();
+
+const read = (d: string, p: string) => readFileSync(join(d, p), 'utf8');
+
+describe('reins migrate — ticket ids, the migrated intent note, legacy (012-3)', () => {
   it('numbers open work once, remaps depends inside a version, asks for the rest', async () => {
     const d = repo(CROFFLE);
     await runMigrate(opts(d));

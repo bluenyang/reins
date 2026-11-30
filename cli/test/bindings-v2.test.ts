@@ -174,6 +174,8 @@ describe('version 1 → 2 (019 S-15, design §7)', () => {
   });
 });
 
+const bad = (doc: unknown) => validateBindings(doc).length > 0;
+
 describe('fallback models (021 S-16, S-17, S-19)', () => {
   const astra = { vendor: 'openai', model: 'gpt-6-astra' };
   const base: BindingsV2 = { schema: 'reins/bindings@2', mode: 'multi' };
@@ -188,7 +190,6 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
         }),
       ),
     ).toEqual([]);
-    const bad = (doc: unknown) => validateBindings(doc).length > 0;
     expect(bad({ ...base, default: { ...fable, fallback: sonnet } })).toBe(true);
     expect(
       bad(
@@ -350,25 +351,25 @@ describe('fallback models (021 S-16, S-17, S-19)', () => {
   });
 });
 
-describe('the command of a call line (021 S-28)', () => {
-  const doc = (tools?: BindingsV2['tools']): BindingsV2 => ({
-    schema: 'reins/bindings@2',
-    mode: 'multi',
-    ...(tools ? { tools } : {}),
-    groups: {
-      pl: { ...terra, fallback: { vendor: 'google', model: 'gemini-4-argon-high' } },
-      executor: { vendor: 'cursor', model: 'cursor-grok-4.5-high-fast' },
-      advisor: {
-        vendor: 'acme',
-        model: 'acme-1',
-        fallback: { vendor: 'openai', model: 'gpt-6-astra' },
-      },
+const delegationDoc = (tools?: BindingsV2['tools']): BindingsV2 => ({
+  schema: 'reins/bindings@2',
+  mode: 'multi',
+  ...(tools ? { tools } : {}),
+  groups: {
+    pl: { ...terra, fallback: { vendor: 'google', model: 'gemini-4-argon-high' } },
+    executor: { vendor: 'cursor', model: 'cursor-grok-4.5-high-fast' },
+    advisor: {
+      vendor: 'acme',
+      model: 'acme-1',
+      fallback: { vendor: 'openai', model: 'gpt-6-astra' },
     },
-  });
+  },
+});
 
+describe('the command of a call line (021 S-28)', () => {
   it('without a recorded CLI it is the one reins knows for the vendor, in the call and in the fallback', () => {
-    expect(cliOf(doc(), 'openai')).toBe('codex');
-    const t = renderDelegation(doc());
+    expect(cliOf(delegationDoc(), 'openai')).toBe('codex');
+    const t = renderDelegation(delegationDoc());
     expect(t).toContain(
       '| pl/control | openai gpt-6.1-terra | `codex exec -m gpt-6.1-terra -s read-only -` (task on stdin); fallback: google gemini-4-argon-high — `agy -p "<task>" --model gemini-4-argon-high --mode plan` |',
     );
@@ -381,15 +382,22 @@ describe('the command of a call line (021 S-28)', () => {
   });
 
   it('a recorded CLI wins, so a table written from detected tools does not change', () => {
-    const t = renderDelegation(doc({ openai: { cli: 'my-codex' }, google: { cli: 'gemini' } }));
+    const t = renderDelegation(
+      delegationDoc({ openai: { cli: 'my-codex' }, google: { cli: 'gemini' } }),
+    );
     expect(t).toContain('`my-codex exec -m gpt-6.1-terra -s read-only -`');
     expect(t).toContain('`gemini -p "<task>" --model gemini-4-argon-high --mode plan`');
     // a tool entry without a cli (only use: false, say) falls back to the default as well
-    expect(renderDelegation(doc({ openai: { use: true } }))).toContain(
+    expect(renderDelegation(delegationDoc({ openai: { use: true } }))).toContain(
       '`codex exec -m gpt-6.1-terra',
     );
   });
 });
+
+const at = (doc: BindingsV2, g: string, r: string) => pick(doc, g, r).models;
+
+const read = (f: string) =>
+  parse(readFileSync(join(import.meta.dirname, 'fixtures/023', f), 'utf8')) as BindingsV2;
 
 describe('a personal group wins only where it speaks (023 S-20, V-10)', () => {
   const team: BindingsV2 = {
@@ -398,7 +406,6 @@ describe('a personal group wins only where it speaks (023 S-20, V-10)', () => {
     groups: { pl: { ...sonnet, roles: { 'code-reviewer': sol } }, advisor: fable },
   };
   const merged = (groups: BindingsV2['groups']) => mergeLocal(team, { groups });
-  const at = (doc: BindingsV2, g: string, r: string) => pick(doc, g, r).models;
 
   it('(a) roles only: the team group stays, that role is replaced', () => {
     const d = merged({ pl: { roles: { 'plan-reviewer': terra } } });
@@ -431,8 +438,6 @@ describe('a personal group wins only where it speaks (023 S-20, V-10)', () => {
     expect(merged({ auditor: terra }).groups?.auditor).toEqual(terra);
   });
   it("(h) this repository's own two files: the PL roles keep the team's model", () => {
-    const read = (f: string) =>
-      parse(readFileSync(join(import.meta.dirname, 'fixtures/023', f), 'utf8')) as BindingsV2;
     const d = mergeLocal(read('team-bindings.yaml'), read('local-bindings.yaml'));
     const claudeSonnet = { vendor: 'claude', model: 'claude-sonnet-5-5' };
     expect(at(d, 'pl', 'plan-reviewer')).toEqual([claudeSonnet]);

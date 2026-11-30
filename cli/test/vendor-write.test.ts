@@ -83,6 +83,14 @@ describe('writing generated files (design §6)', () => {
   });
 });
 
+const manifest = (d: string) =>
+  parse(readFileSync(join(d, '.agents/harness/generated.yaml'), 'utf8')) as {
+    files: Record<string, string>;
+    owned?: Record<string, string[]>;
+  };
+
+const again = (d: string, force = false) => writeGenerated(d, generateVendorFiles(d), false, force);
+
 describe('.claude/settings.json is merged, not replaced (021 S-3..S-5)', () => {
   const SP = '.claude/settings.json';
   type Settings = {
@@ -94,14 +102,14 @@ describe('.claude/settings.json is merged, not replaced (021 S-3..S-5)', () => {
   const settings = (d: string) => JSON.parse(readFileSync(join(d, SP), 'utf8')) as Settings;
   const put = (d: string, s: unknown) =>
     writeFileSync(join(d, SP), typeof s === 'string' ? s : `${JSON.stringify(s, null, 2)}\n`);
-  const manifest = (d: string) =>
-    parse(readFileSync(join(d, '.agents/harness/generated.yaml'), 'utf8')) as {
-      files: Record<string, string>;
-      owned?: Record<string, string[]>;
-    };
   const reinsRules = (d: string) => generateVendorFiles(d).writes.find((w) => w.path === SP)!.deny!;
-  const again = (d: string, force = false) =>
-    writeGenerated(d, generateVendorFiles(d), false, force);
+  const without = (d: string, force = false) =>
+    writeGenerated(
+      d,
+      { writes: generateVendorFiles(d).writes.filter((w) => w.path !== SP) },
+      false,
+      force,
+    );
 
   it('a fresh install writes it and records the rules reins wrote', async () => {
     const d = await setup();
@@ -247,14 +255,6 @@ describe('.claude/settings.json is merged, not replaced (021 S-3..S-5)', () => {
   });
 
   describe('when reins no longer generates it', () => {
-    const without = (d: string, force = false) =>
-      writeGenerated(
-        d,
-        { writes: generateVendorFiles(d).writes.filter((w) => w.path !== SP) },
-        false,
-        force,
-      );
-
     it.each([false, true])(
       "takes its rules out and keeps the file and the user's entries (force: %s)",
       async (force) => {

@@ -184,24 +184,24 @@ describe('the state of each gate and candidate (024 S-11)', () => {
   });
 });
 
-describe('reins config gates --refresh (024 S-12, S-13, V-5)', () => {
-  /** After install: the check script moves to verify, build goes away, a test script and a subproject appear, one gate is by hand. */
-  async function drifted(): Promise<string> {
-    const d = await project();
-    const text = read(d, GATES)
-      .replace('  build:', '  # keep this comment\n  build:')
-      .replace('order:', 'gates_note: kept\norder:');
-    writeFileSync(
-      join(d, GATES),
-      text
-        .replace(/(\n {2}build:)/, '\n  mine:\n    cmd: ./smoke.sh$1')
-        .replace(/order:\n/, 'order:\n  - mine\n'),
-    );
-    pkg(d, { verify: 'node -e 0', test: 'node -e 2' });
-    pkg(d, { check: 'node -e 3' }, 'web');
-    return d;
-  }
+/** After install: the check script moves to verify, build goes away, a test script and a subproject appear, one gate is by hand. */
+async function drifted(): Promise<string> {
+  const d = await project();
+  const text = read(d, GATES)
+    .replace('  build:', '  # keep this comment\n  build:')
+    .replace('order:', 'gates_note: kept\norder:');
+  writeFileSync(
+    join(d, GATES),
+    text
+      .replace(/(\n {2}build:)/, '\n  mine:\n    cmd: ./smoke.sh$1')
+      .replace(/order:\n/, 'order:\n  - mine\n'),
+  );
+  pkg(d, { verify: 'node -e 0', test: 'node -e 2' });
+  pkg(d, { check: 'node -e 3' }, 'web');
+  return d;
+}
 
+describe('reins config gates --refresh (024 S-12, S-13, V-5)', () => {
   it('--refresh alone writes .loctx/gates-refresh.md and nothing else; a second run replaces it', async () => {
     const d = await drifted();
     const before = [read(d, GATES), read(d, SCRIPT)];

@@ -160,6 +160,14 @@ describe('reins install (019, design §9)', () => {
   });
 });
 
+const lf = (t: string, stage: string) => configRunsGateScript([parse(t)], 'lefthook', stage);
+
+const pc = (t: string, stage: string) => configRunsGateScript([parse(t)], 'pre-commit', stage);
+
+/** A pre-commit config with one local gate hook, `extra` added to its entry. */
+const hook = (extra: string) =>
+  `repos:\n  - repo: local\n    hooks:\n      - { id: g, name: g, entry: sh .agents/harness/run-gates.sh pre-commit, language: system${extra} }\n`;
+
 describe('hooks: the project gates in the project hook tool (019 S-3)', () => {
   it('proposes the gate commands, adds them to husky with --hooks, and never a reins line', async () => {
     const d = repo();
@@ -306,8 +314,6 @@ describe('hooks: the project gates in the project hook tool (019 S-3)', () => {
   );
 
   it('only a parsed command at its own stage counts (0.3.4-rc.2, review 9)', () => {
-    const lf = (t: string, stage: string) => configRunsGateScript([parse(t)], 'lefthook', stage);
-    const pc = (t: string, stage: string) => configRunsGateScript([parse(t)], 'pre-commit', stage);
     // a comment after the command, or a name holding it, does not run it
     expect(
       lf(
@@ -342,8 +348,6 @@ describe('hooks: the project gates in the project hook tool (019 S-3)', () => {
       ),
     ).toBe(true);
     // pre-commit: stages, default_stages, the old stage names
-    const hook = (extra: string) =>
-      `repos:\n  - repo: local\n    hooks:\n      - { id: g, name: g, entry: sh .agents/harness/run-gates.sh pre-commit, language: system${extra} }\n`;
     expect(pc(hook(''), 'pre-commit')).toBe(true);
     expect(pc(hook(', stages: [manual]'), 'pre-commit')).toBe(false);
     expect(pc(hook(', stages: [commit]'), 'pre-commit')).toBe(true);
@@ -487,28 +491,29 @@ describe('skill entry points (design §6)', () => {
   });
 });
 
-describe('the two profiles (spec 025 R-8, D-5)', () => {
-  const opts = (d: string, profile?: 'light' | 'full') => ({
-    mode: 'auto' as const,
-    asker: defaultsAsker,
-    cwd: d,
-    detectVendors: onlyClaude,
-    ...(profile ? { profile } : {}),
-  });
-  /** Every file under a folder of the repository, relative to it. */
-  const files = (d: string, dir: string): string[] =>
-    existsSync(join(d, dir))
-      ? readdirSync(join(d, dir), { recursive: true, withFileTypes: true })
-          .filter((e) => e.isFile())
-          // the same on Windows: readdirSync names folders with \\ there
-          .map((e) =>
-            join(e.parentPath, e.name)
-              .slice(join(d, dir).length + 1)
-              .replaceAll('\\', '/'),
-          )
-          .toSorted()
-      : [];
+const opts = (d: string, profile?: 'light' | 'full') => ({
+  mode: 'auto' as const,
+  asker: defaultsAsker,
+  cwd: d,
+  detectVendors: onlyClaude,
+  ...(profile ? { profile } : {}),
+});
 
+/** Every file under a folder of the repository, relative to it. */
+const files = (d: string, dir: string): string[] =>
+  existsSync(join(d, dir))
+    ? readdirSync(join(d, dir), { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        // the same on Windows: readdirSync names folders with \\ there
+        .map((e) =>
+          join(e.parentPath, e.name)
+            .slice(join(d, dir).length + 1)
+            .replaceAll('\\', '/'),
+        )
+        .toSorted()
+    : [];
+
+describe('the two profiles (spec 025 R-8, D-5)', () => {
   it('light copies the skill bodies only; full adds references and role files, same bodies', async () => {
     const light = repo();
     const full = repo();

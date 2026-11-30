@@ -12,6 +12,16 @@ const json = (p: string): Record<string, any> => JSON.parse(read(p));
 const plugin = json('.claude-plugin/plugin.json');
 const market = json('.claude-plugin/marketplace.json');
 
+function fixture(pluginText: string): string {
+  const tmp = mkdtempSync(join(tmpdir(), 'reins-sync-'));
+  mkdirSync(join(tmp, '.claude-plugin'));
+  mkdirSync(join(tmp, 'skills/reins-setup'), { recursive: true });
+  writeFileSync(join(tmp, '.claude-plugin/plugin.json'), pluginText);
+  writeFileSync(join(tmp, 'skills/reins-setup/SKILL.md'), 'npx @bluenyang/reins@0.0.1\n');
+  writeFileSync(join(tmp, 'package.json'), '{"version":"9.8.7"}');
+  return tmp;
+}
+
 describe('claude plugin manifests', () => {
   it('has the required fields (C-1)', () => {
     expect(plugin.name).toBe('reins');
@@ -39,7 +49,7 @@ describe('claude plugin manifests', () => {
     expect(json('package.json').scripts.version).toContain('cli/dist/scripts/sync-version.js');
   });
   it('userConfig is language and default_mode with their defaults (C-5)', () => {
-    expect(Object.keys(plugin.userConfig).sort()).toEqual(['default_mode', 'language']);
+    expect(Object.keys(plugin.userConfig).toSorted()).toEqual(['default_mode', 'language']);
     expect(plugin.userConfig.language.default).toBe('ko');
     expect(plugin.userConfig.default_mode.default).toBe('manual');
     expect(plugin.userConfig.default_mode.options).toEqual(['manual', 'auto']);
@@ -73,15 +83,6 @@ describe('claude plugin manifests', () => {
 
   describe('sync-version keeps the rest of plugin.json as written (C-8)', () => {
     const script = fileURLToPath(new URL('cli/dist/scripts/sync-version.js', root));
-    function fixture(pluginText: string): string {
-      const tmp = mkdtempSync(join(tmpdir(), 'reins-sync-'));
-      mkdirSync(join(tmp, '.claude-plugin'));
-      mkdirSync(join(tmp, 'skills/reins-setup'), { recursive: true });
-      writeFileSync(join(tmp, '.claude-plugin/plugin.json'), pluginText);
-      writeFileSync(join(tmp, 'skills/reins-setup/SKILL.md'), 'npx @bluenyang/reins@0.0.1\n');
-      writeFileSync(join(tmp, 'package.json'), '{"version":"9.8.7"}');
-      return tmp;
-    }
     it.each([
       ['tabs', '{\n\t"name": "reins",\n\t"version": "0.0.1",\n\t"tags": ["a",   "b"]\n}'],
       ['two spaces, no final newline', '{\n  "name": "reins",\n  "version" : "0.0.1"\n}'],

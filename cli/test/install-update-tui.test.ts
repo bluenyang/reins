@@ -154,6 +154,13 @@ describe('manual install screens (spec S-8)', () => {
   });
 });
 
+const skip = (s: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(s).filter(
+      ([k]) => !k.startsWith('.loctx/history/') && !k.endsWith('bindings.local.yaml'),
+    ),
+  );
+
 describe('update confirmation (spec S-9)', () => {
   async function old(): Promise<string> {
     const d = fixture();
@@ -200,12 +207,6 @@ describe('update confirmation (spec S-9)', () => {
     await runUpdate({ cwd: b, ...opts });
     const sa = snapshot(a);
     const sb = snapshot(b);
-    const skip = (s: Record<string, string>) =>
-      Object.fromEntries(
-        Object.entries(s).filter(
-          ([k]) => !k.startsWith('.loctx/history/') && !k.endsWith('bindings.local.yaml'),
-        ),
-      );
     expect(skip(sa)).toEqual(skip(sb));
     expect(sa['.agents/harness/templates/spec.md']).not.toContain('old text');
   });

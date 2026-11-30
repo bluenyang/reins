@@ -13,6 +13,7 @@ import {
   generateVendorFiles,
   mergeReleaseRules,
   readGroup,
+  tagPushRules,
 } from '../src/lib/generate.js';
 import { redLines } from '../src/lib/harness.js';
 import { deniedBy } from './helpers/claude-bash-rule.js';
@@ -213,6 +214,48 @@ describe('merging and releasing are denied (spec 025 R-3, D-4)', () => {
     for (const ok of ['git push -u origin docs/0.4-reset', 'git push origin HEAD:feat/x'])
       expect(deniedBy(all, ok), ok).toBeUndefined();
     expect(deniedBy(all, 'git push origin master')).toBeDefined();
+  });
+
+  it('denies every package manager publish and tag pushes; work branch pushes still go (plan 2 gaps)', () => {
+    const all = denyRules(redLines(join(process.cwd(), 'harness')), ['master']);
+    for (const denied of [
+      'npm publish',
+      'pnpm publish',
+      'pnpm publish --no-git-checks --tag next',
+      'yarn publish',
+      'yarn publish --new-version 1.0.0',
+      'yarn npm publish',
+      'yarn npm publish --access public',
+      'bun publish',
+      'bun publish --dry-run',
+      'git push --tags',
+      'git push --tags origin',
+      'git push origin --tags',
+      'git push -u origin fix/x --tags',
+      'git push origin fix/x --tags --no-verify',
+      'git push --follow-tags',
+      'git push --follow-tags origin fix/x',
+      'git push origin fix/x --follow-tags',
+      'git push origin refs/tags/v1.0.0',
+      'git push origin v1.0.0:refs/tags/v1.0.0',
+      'git push origin :refs/tags/v1.0.0',
+    ])
+      expect(deniedBy(all, denied), denied).toBeDefined();
+    for (const allowed of [
+      'git push',
+      'git push -u origin docs/0.4-reset',
+      'git push origin feat/tags',
+      'git push origin fix/follow-tags-x',
+      'git push origin HEAD:feat/tags',
+      'git push origin release/refs-tags',
+      'git tag -l',
+      'pnpm pack',
+      'yarn npm info reins',
+      'bun run publish-docs',
+    ])
+      expect(deniedBy(all, allowed), allowed).toBeUndefined();
+    // the tag rules are part of the team list
+    for (const r of tagPushRules()) expect(all).toContain(r);
   });
 
   it('install reads the default branch into install.yaml; the deny rules name it', async () => {

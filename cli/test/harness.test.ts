@@ -38,21 +38,24 @@ describe('harness sources match the design (docs/design.md)', () => {
     }
   });
 
-  it('has the common red lines C1–C10, with C4 carrying the secret patterns', () => {
+  it('has the common red lines C1–C9, C4 with the secret patterns, C6 with merging and releasing', () => {
     const rules = redLines(HARNESS);
-    expect(rules.map((r) => r.id)).toEqual([
-      'C1',
-      'C2',
-      'C3',
-      'C4',
-      'C5',
-      'C6',
-      'C7',
-      'C8',
-      'C9',
-      'C10',
-    ]);
+    expect(rules.map((r) => r.id)).toEqual(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']);
     expect(rules.find((r) => r.id === 'C4')?.patterns).toContain('.env.*');
+    // design §2: merging and releasing, and raising a rejected proposal again
+    const c6 = rules.find((r) => r.id === 'C6')!;
+    expect(c6.text).toMatch(/^Merging and releasing/);
+    expect(c6.commands).toEqual([
+      'gh pr merge',
+      'npm publish',
+      'gh release create',
+      'gh workflow run',
+    ]);
+    expect(rules.find((r) => r.id === 'C8')?.text).toBe(
+      'Raising again a proposal the user rejected.',
+    );
+    // 0.3's "outside the intent and spec" is gone: a departure from the plan is said, not stopped
+    expect(rules.some((r) => /intent and spec/.test(r.text))).toBe(false);
   });
 
   it('the harness changelog has a line for every unit of 0.3.2 (022 S-29, V-11)', () => {

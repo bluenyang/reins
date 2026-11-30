@@ -15,7 +15,7 @@ import {
   type Vendor,
 } from '../lib/detect.js';
 import { apply, listFiles, type Applied, type Write } from '../lib/fsx.js';
-import { repoRoot } from '../lib/git.js';
+import { defaultBranch, repoRoot } from '../lib/git.js';
 import { harnessVersion, packageHarness, packageSkills, packageVersion } from '../lib/upstream.js';
 import { generateVendorFiles } from '../lib/generate.js';
 import { GATE_SCRIPT, hookLine, requiredGates } from '../lib/gate-script.js';
@@ -489,9 +489,16 @@ export async function runInstall(o: InstallOptions): Promise<InstallResult> {
     );
   }
   const { tier: _tier, ...keep } = pinned ?? {};
+  // the default branch, for the deny rules on pushing to it (design §6): read once, then kept
+  const branch =
+    typeof keep['default_branch'] === 'string' ? keep['default_branch'] : defaultBranch(root);
+  if (!branch)
+    notes.push(
+      'default branch not found (no origin/HEAD, no single main or master) — pushes to both main and master are denied; set `default_branch:` in .agents/harness/install.yaml and run `reins update`',
+    );
   add(
     '.agents/harness/install.yaml',
-    `# version pin and install settings (R25) — read by reins update\n${stringify({ ...keep, schema: 'reins/install@1', version, cli: packageVersion(), mode: o.mode, language })}`,
+    `# version pin and install settings (R25) — read by reins update\n${stringify({ ...keep, schema: 'reins/install@1', version, cli: packageVersion(), mode: o.mode, language, ...(branch ? { default_branch: branch } : {}) })}`,
     'version pin',
   );
 

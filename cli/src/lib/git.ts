@@ -26,6 +26,35 @@ export function currentBranch(cwd: string): string {
   }
 }
 
+/**
+ * The default branch, read at install (design §6): `origin/HEAD`, else the one of `main` and `master` that
+ * exists as a local branch, else — in a repository without commits — the branch HEAD names, when it is one of
+ * them. Null when it cannot tell; the deny rules then cover both names.
+ */
+export function defaultBranch(cwd: string): string | null {
+  try {
+    const ref = git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], cwd);
+    const name = ref.replace(/^refs\/remotes\/origin\//, '');
+    if (name && name !== ref) return name;
+  } catch {
+    // no remote HEAD: look at the local branches
+  }
+  const local = ['main', 'master'].filter((b) => {
+    try {
+      git(['rev-parse', '--verify', '--quiet', `refs/heads/${b}`], cwd);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (local.length === 1) return local[0]!;
+  if (local.length === 0) {
+    const head = currentBranch(cwd);
+    if (head === 'main' || head === 'master') return head;
+  }
+  return null;
+}
+
 export function isAncestor(ancestor: string, descendant: string, cwd: string): boolean {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], {

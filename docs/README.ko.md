@@ -29,7 +29,7 @@ reins는 루프 엔지니어링에서 시작했습니다. 단계마다 명령이
 
 ## 상태
 
-**0.3.4가 최신 릴리스입니다.** 0.4는 `master`에 있고 아직 배포 전이며, 이 문서는 0.4를 설명합니다. 버전마다 바뀐 것은 [CHANGELOG.md](../CHANGELOG.md)에, 다음 계획은 [로드맵](ROADMAP.ko.md)에 있습니다.
+**0.4.0이 최신 릴리스입니다.** 버전마다 바뀐 것은 [CHANGELOG.md](../CHANGELOG.md)에, 다음 계획은 [로드맵](ROADMAP.ko.md)에 있습니다.
 
 ```sh
 npx @bluenyang/reins install

@@ -9,12 +9,14 @@ everything planned for it is done, later `rc.N` are stabilisation only (see
 This file is about the package. The harness that `reins update` re-applies to installed projects
 has its own notes in [harness/CHANGELOG.md](harness/CHANGELOG.md).
 
-## [0.4.0] — unreleased
+## [0.4.0] — 2026-12-01
 
 Spec 025: less harness and a place for the human. The flow that forced its order, the quoted approvals and
 the mandatory audits are gone; what remains are skills the model picks, five points where a person steps in,
 gates by area and an optional audit of risk. Origin: another project where the review → re-implement → gate
 loop ran for more than six hours ([design conversation of 2026-11-30](docs/conversation/2026-11-30_0.4-reset.md), Korean).
+
+Stable: 2026-12-01 (the rc.3 commit, unchanged). rc.3: 2026-11-30 (the reset to-do asks whether to remove the 0.3 records, moving open branches' specs and work in progress first). rc.2: 2026-11-30 (the reset and tidy notes no longer block the person's request, and `update` rewrites an earlier rc's note; a person merges every pull request, documents included). Both were found by trying each rc on clones of croffle and allot. rc.1: 2026-11-30 (spec 025).
 
 ### Added
 - Skills `plan` (one or more plans, each confirmed by a person as `agreed: { at, words }`) and `gates` (the
